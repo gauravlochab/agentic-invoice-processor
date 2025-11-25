@@ -22,6 +22,11 @@ export default function Login() {
     try {
       const response = await authApi.login(email, password)
       
+      // DEBUG: Log the response
+      console.log('Login response:', response)
+      console.log('access_token:', response.access_token)
+      console.log('user:', response.user)
+      
       // Store token and user info
       setToken(response.access_token)
       setCurrentUser(response.user)

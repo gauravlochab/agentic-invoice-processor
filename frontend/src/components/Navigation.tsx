@@ -7,6 +7,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { getCurrentUser } from '../lib/auth'
 import { authApi } from '../lib/api'
 import logo from '../assets/apolisrises_logo.jpeg'
+import { ContractUploadDialog } from './ContractUploadDialog'
 
 export default function Navigation() {
   const navigate = useNavigate()
@@ -14,6 +15,7 @@ export default function Navigation() {
   const user = getCurrentUser()
   const [scrolled, setScrolled] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [contractUploadOpen, setContractUploadOpen] = useState(false)
 
   // Handle scroll to add shadow
   useEffect(() => {
@@ -62,6 +64,17 @@ export default function Navigation() {
 
           {/* User Info and Logout */}
           <div className="flex items-center gap-4">
+            {/* Contract Upload Button */}
+            <button
+              onClick={() => setContractUploadOpen(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-primary-600 to-primary-500 text-white rounded-lg hover:from-primary-700 hover:to-primary-600 shadow-md hover:shadow-lg transition-all font-medium"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span className="hidden sm:inline">Upload Contract</span>
+            </button>
+
             <div className="relative">
               <button
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -151,6 +164,15 @@ export default function Navigation() {
           onClick={() => setUserMenuOpen(false)}
         />
       )}
+
+      {/* Contract Upload Dialog */}
+      <ContractUploadDialog
+        isOpen={contractUploadOpen}
+        onClose={() => setContractUploadOpen(false)}
+        onSuccess={() => {
+          alert('Contract uploaded successfully!')
+        }}
+      />
     </header>
   )
 }

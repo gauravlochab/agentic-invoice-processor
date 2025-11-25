@@ -296,7 +296,10 @@ async def get_invoice(
                 ],
                 "extracted_json": document.extracted_json if document else None,
                 "file_key": document.file_key if document else None,
-                "ocr_confidence": document.ocr_confidence if document else None
+                "ocr_confidence": document.ocr_confidence if document else None,
+                "contract_id": str(invoice.contract_id) if invoice.contract_id else None,
+                "match_score": float(invoice.match_score) if invoice.match_score else None,
+                "discrepancies": invoice.discrepancies if invoice.discrepancies else []
             }
             return response
         
@@ -602,8 +605,7 @@ async def approve_compliance(
             id=uuid.uuid4(),
             invoice_id=invoice.id,
             payload=export_payload,
-            sent_at=None,  # Will be set when actually sent to ERP
-            created_at=datetime.utcnow()
+            sent_at=None  # Will be set when actually sent to ERP
         )
         db.add(export)
         
@@ -722,7 +724,7 @@ async def escalate_invoice(
     """
     Escalate invoice to senior review.
     
-    Creates audit log with escalation reason and sets status to ESCALATED.
+    Creates audit log with escalation reason and sets status to PENDING_SENIOR_REVIEW.
     Used when compliance reviewer needs senior decision.
     """
     from app.db.models import Invoice, InvoiceReview, InvoiceStatusLog
@@ -756,7 +758,7 @@ async def escalate_invoice(
         
         # Log status change
         old_status = invoice.status
-        invoice.status = "ESCALATED"
+        invoice.status = "PENDING_SENIOR_REVIEW"
         invoice.updated_at = datetime.utcnow()
         
         status_log = InvoiceStatusLog(
@@ -818,10 +820,10 @@ async def senior_approve(
                 detail="Invoice not found"
             )
         
-        if invoice.status != "ESCALATED":
+        if invoice.status != "PENDING_SENIOR_REVIEW":
             raise HTTPException(
                 status_code=http_status.HTTP_400_BAD_REQUEST,
-                detail=f"Invoice must be in ESCALATED status, current: {invoice.status}"
+                detail=f"Invoice must be in PENDING_SENIOR_REVIEW status, current: {invoice.status}"
             )
         
         # Create review record
@@ -865,8 +867,7 @@ async def senior_approve(
             id=uuid.uuid4(),
             invoice_id=invoice.id,
             payload=export_payload,
-            sent_at=None,
-            created_at=datetime.utcnow()
+            sent_at=None
         )
         db.add(export)
         
@@ -917,10 +918,10 @@ async def senior_reject(
                 detail="Invoice not found"
             )
         
-        if invoice.status != "ESCALATED":
+        if invoice.status != "PENDING_SENIOR_REVIEW":
             raise HTTPException(
                 status_code=http_status.HTTP_400_BAD_REQUEST,
-                detail=f"Invoice must be in ESCALATED status, current: {invoice.status}"
+                detail=f"Invoice must be in PENDING_SENIOR_REVIEW status, current: {invoice.status}"
             )
         
         # Create review record with rejection reason
@@ -972,4 +973,211 @@ async def senior_reject(
         raise HTTPException(
             status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to reject invoice: {str(e)}"
+        )
+
+
+@router.post("/{invoice_id}/save-corrections")
+async def save_corrections(
+    invoice_id: str,
+    corrections_data: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Save field corrections without changing invoice status.
+    
+    This endpoint allows accuracy reviewers to save corrections iteratively
+    while keeping the invoice in PENDING_ACCURACY status. Creates an audit
+    record with before/after JSON for tracking changes.
+    
+    Request body:
+    {
+        "corrections": {"vendor_name": "New Name", "total": 5000},
+        "comment": "Optional comment"
+    }
+    """
+    from app.db.models import Invoice, InvoiceReview
+    
+    try:
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+        
+        if not invoice:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Invoice not found"
+            )
+        
+        # Capture before state
+        before_json = {
+            "vendor_name": invoice.vendor_name,
+            "invoice_number": invoice.invoice_number,
+            "invoice_date": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
+            "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+            "currency": invoice.currency,
+            "subtotal": float(invoice.subtotal) if invoice.subtotal else None,
+            "tax": float(invoice.tax) if invoice.tax else None,
+            "total": float(invoice.total) if invoice.total else None,
+            "purchase_order": invoice.purchase_order,
+            "payment_terms": invoice.payment_terms
+        }
+        
+        # Apply corrections
+        corrections = corrections_data.get("corrections", {})
+        corrections_count = 0
+        
+        for field, value in corrections.items():
+            if hasattr(invoice, field):
+                # Special handling for line_items - can't directly assign dicts to SQLAlchemy relationship
+                if field == 'line_items' and isinstance(value, list):
+                    from app.db.models import InvoiceLineItem
+                    
+                    # Delete existing line items
+                    for item in invoice.line_items:
+                        db.delete(item)
+                    
+                    # Flush to complete the deletion before creating new items
+                    db.flush()
+                    
+                    # Create new line items from the list of dicts
+                    for item_data in value:
+                        new_item = InvoiceLineItem(
+                            id=uuid.uuid4(),
+                            invoice_id=invoice.id,
+                            description=item_data.get('description'),
+                            quantity=item_data.get('quantity'),
+                            unit_price=item_data.get('unit_price'),
+                            amount=item_data.get('amount')
+                        )
+                        db.add(new_item)
+                    
+                    # Flush again to ensure new items are persisted
+                    db.flush()
+                    # Refresh invoice to get updated relationship
+                    db.refresh(invoice)
+                    
+                    corrections_count += len(value)
+                
+                # Handle date fields specially - parse string to date
+                elif field in ['invoice_date', 'due_date'] and isinstance(value, str):
+                    from dateutil import parser as date_parser
+                    try:
+                        value = date_parser.parse(value).date()
+                    except Exception:
+                        # If parsing fails, keep the original value
+                        pass
+                    
+                    setattr(invoice, field, value)
+                    corrections_count += 1
+                
+                # Normal field update
+                else:
+                    setattr(invoice, field, value)
+                    corrections_count += 1
+        
+        # Capture after state (after flushing all changes)
+        after_json = {
+            "vendor_name": invoice.vendor_name,
+            "invoice_number": invoice.invoice_number,
+            "invoice_date": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
+            "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+            "currency": invoice.currency,
+            "subtotal": float(invoice.subtotal) if invoice.subtotal else None,
+            "tax": float(invoice.tax) if invoice.tax else None,
+            "total": float(invoice.total) if invoice.total else None,
+            "purchase_order": invoice.purchase_order,
+            "payment_terms": invoice.payment_terms,
+            "line_items": [
+                {
+                    "description": item.description,
+                    "quantity": float(item.quantity) if item.quantity else None,
+                    "unit_price": float(item.unit_price) if item.unit_price else None,
+                    "amount": float(item.amount) if item.amount else None
+                }
+                for item in invoice.line_items
+            ]
+        }
+        
+        # Create review record for audit trail
+        review = InvoiceReview(
+            id=uuid.uuid4(),
+            invoice_id=invoice.id,
+            reviewer_id=current_user.id,
+            stage="accuracy",
+            action="correct",
+            comment=corrections_data.get("comment", f"Saved {corrections_count} correction(s)"),
+            before_json=before_json,
+            after_json=after_json,
+            created_at=datetime.utcnow()
+        )
+        db.add(review)
+        
+        # Update timestamp but DON'T change status
+        invoice.updated_at = datetime.utcnow()
+        
+        db.commit()
+        
+        logger.info("corrections_saved",
+                   invoice_id=invoice_id,
+                   reviewer_id=str(current_user.id),
+                   corrections_count=corrections_count)
+        
+        return {
+            "success": True,
+            "invoice_id": invoice_id,
+            "corrections_saved": corrections_count,
+            "message": f"Saved {corrections_count} correction(s) successfully"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("save_corrections_failed", invoice_id=invoice_id, error=str(e))
+        db.rollback()
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to save corrections: {str(e)}"
+        )
+
+
+@router.get("/documents/{file_key:path}/url")
+async def get_document_url(
+    file_key: str,
+    db: Session = Depends(get_db)
+):
+    """
+    Get a presigned URL for accessing  a document stored in MinIO.
+    
+    Returns a temporary URL (1 hour expiration) that can be used
+    to view/download the document from the frontend.
+    
+    The file_key can contain slashes for nested paths (e.g., 'invoices/file.pdf').
+    """
+    try:
+        # Verify file exists in MinIO
+        if not minio_client.file_exists(file_key):
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail=f"Document not found: {file_key}"
+            )
+        
+        # Generate presigned URL (1 hour expiration)
+        url = minio_client.get_presigned_url(file_key, expiry=3600)
+        
+        logger.info("document_url_generated",
+                   file_key=file_key,
+                   expires_in=3600)
+        
+        return {
+            "url": url,
+            "expires_in": 3600,
+            "file_key": file_key
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("get_document_url_failed", file_key=file_key, error=str(e))
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate document URL: {str(e)}"
         )

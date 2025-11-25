@@ -104,6 +104,7 @@ class SendMessageResponse(BaseModel):
     user_message_id: uuid.UUID
     assistant_message_id: uuid.UUID
     quick_replies: list[str] = []
+    metadata: Optional[dict] = None
 
 
 # ============================================================================
@@ -512,7 +513,8 @@ async def send_message(
             session_id=request.session_id,
             role="assistant",
             content=result["response"],
-            timestamp=datetime.utcnow()
+            timestamp=datetime.utcnow(),
+            message_metadata=result.get("metadata")
         )
         db.add(assistant_message)
         
@@ -553,7 +555,8 @@ async def send_message(
             session_id=request.session_id,
             user_message_id=user_message.id,
             assistant_message_id=assistant_message.id,
-            quick_replies=quick_replies
+            quick_replies=quick_replies,
+            metadata=result.get("metadata")
         )
         
     except HTTPException:

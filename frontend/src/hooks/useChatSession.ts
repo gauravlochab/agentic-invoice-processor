@@ -156,26 +156,42 @@ export function useChatSession(): UseChatSessionReturn {
       // Send to API
       const response: SendMessageResponse = await chatApi.sendMessage(message, currentSession.id);
       
+      // DEBUG: Log the API response
+      console.log('=== useChatSession DEBUG ===');
+      console.log('API Response:', response);
+      console.log('Response has metadata?', !!response.metadata);
+      console.log('Response metadata:', response.metadata);
+      console.log('============================');
+      
       // Replace temp user message with real one and add assistant response
       setMessages(prev => {
         const withoutTemp = prev.filter(m => m.id !== userMessage.id);
-        return [
+        const newMessages: ChatMessage[] = [
           ...withoutTemp,
           {
             id: response.user_message_id,
             session_id: currentSession.id,
-            role: 'user',
+            role: 'user' as const,
             content: message,
             timestamp: response.timestamp,
           },
           {
             id: response.assistant_message_id,
             session_id: currentSession.id,
-            role: 'assistant',
+            role: 'assistant' as const,
             content: response.response,
             timestamp: response.timestamp,
+            metadata: response.metadata,
           },
         ];
+        
+        // DEBUG: Log what we're setting in state
+        console.log('=== Setting messages in state ===');
+        console.log('New assistant message:', newMessages[newMessages.length - 1]);
+        console.log('Has metadata in state?', !!newMessages[newMessages.length - 1].metadata);
+        console.log('=================================');
+        
+        return newMessages;
       });
       
       // Update session in list (move to top, update timestamp)

@@ -136,6 +136,41 @@ class MinIOClient:
         except S3Error:
             return False
 
+    def get_presigned_url(self, object_name: str, expiry: int = 3600) -> str:
+        """
+        Generate a presigned URL for accessing an object.
+        
+        Args:
+            object_name: Name/key of the object
+            expiry: URL expiration time in seconds (default: 1 hour)
+            
+        Returns:
+            Presigned URL string
+            
+        Raises:
+            S3Error: If URL generation fails
+        """
+        try:
+            from datetime import timedelta
+            url = self.client.presigned_get_object(
+                self.bucket,
+                object_name,
+                expires=timedelta(seconds=expiry)
+            )
+            logger.info(
+                "generated_presigned_url",
+                object_name=object_name,
+                expiry=expiry
+            )
+            return url
+        except S3Error as e:
+            logger.error(
+                "presigned_url_error",
+                error=str(e),
+                object_name=object_name
+            )
+            raise
+
 
 # Singleton instance
 minio_client = MinIOClient()

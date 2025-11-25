@@ -184,7 +184,7 @@ class InvoiceWorkflow:
         
         db = SessionLocal()
         try:
-            from app.db.models import Contract
+            from app.db.models import Contract, InvoiceDocument
             
             # Find matching contract
             vendor_name = state["extracted"].get("vendor_name", "")
@@ -194,6 +194,24 @@ class InvoiceWorkflow:
             
             if not contract:
                 logger.warning("no_contract_found", vendor=vendor_name)
+                
+                # Update document with "no contract" result
+                document = db.query(InvoiceDocument).filter(
+                    InvoiceDocument.id == state["document_id"]
+                ).first()
+                
+                if document and document.extracted_json:
+                    extracted_json = dict(document.extracted_json)
+                    extracted_json["contract_match"] = {
+                        "contract_id": None,
+                        "match_score": 0.0,
+                        "discrepancies": [],
+                        "status": "NO_CONTRACT"
+                    }
+                    document.extracted_json = extracted_json
+                    document.updated_at = datetime.utcnow()
+                    db.commit()
+                
                 return {
                     **state,
                     "contract_id": None,
@@ -222,6 +240,23 @@ class InvoiceWorkflow:
             match_result = contract_matcher.match_invoice_to_contract(
                 invoice_data, contract_data, use_llm=settings.enable_ensemble
             )
+            
+            # Persist match result to InvoiceDocument
+            document = db.query(InvoiceDocument).filter(
+                InvoiceDocument.id == state["document_id"]
+            ).first()
+            
+            if document and document.extracted_json:
+                extracted_json = dict(document.extracted_json)
+                extracted_json["contract_match"] = {
+                    "contract_id": str(contract.id),
+                    "match_score": match_result["match_score"],
+                    "discrepancies": match_result["discrepancies"],
+                    "status": match_result["status"]
+                }
+                document.extracted_json = extracted_json
+                document.updated_at = datetime.utcnow()
+                db.commit()
             
             logger.info("validate_node_completed",
                        contract_id=str(contract.id),
@@ -332,6 +367,10 @@ class InvoiceWorkflow:
                 purchase_order=extracted.get("purchase_order"),
                 payment_terms=extracted.get("payment_terms"),
                 purpose_summary=purpose_summary,  # AI-generated summary
+                # Contract matching fields from validation node
+                contract_id=uuid.UUID(state["contract_id"]) if state.get("contract_id") else None,
+                match_score=state.get("match_score"),
+                discrepancies=state.get("discrepancies"),
                 status="PENDING_ACCURACY",
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow()

@@ -238,11 +238,7 @@ export default function Chat() {
               </div>
             ) : (
               <ChatPanel
-                messages={messages.map(m => ({
-                  role: m.role,
-                  content: m.content,
-                  timestamp: m.timestamp,
-                }))}
+                messages={messages}
                 onSendMessage={handleSendMessage}
                 loading={sending || loadingMessages}
                 sessionTitle={currentSession.title}

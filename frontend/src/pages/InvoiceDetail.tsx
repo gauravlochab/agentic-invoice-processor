@@ -149,10 +149,12 @@ export default function InvoiceDetail() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-6 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left Panel - Document Info */}
-          <div className="bg-white rounded-lg shadow-md border border-gray-200 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Document Information</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column - Invoice Details (2/3 width) */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* Document Info Panel */}
+            <div className="bg-white rounded-lg shadow-md border border-gray-200 p-6">
+              <h2 className="text-lg font-semibold text-gray-900 mb-4">Document Information</h2>
             
             <div className="space-y-4">
               <div>
@@ -175,12 +177,12 @@ export default function InvoiceDetail() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
-          </div>
-
-          {/* Right Panel - Extracted Fields */}
-          <div className="bg-white rounded-lg shadow-md border border-gray-200 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Invoice Details</h2>
+            
+            {/* Invoice Details Panel */}
+            <div className="bg-white rounded-lg shadow-md border border-gray-200 p-6">
+              <h2 className="text-lg font-semibold text-gray-900 mb-4">Invoice Details</h2>
             
             <div className="space-y-4">
               <div>
@@ -267,7 +269,72 @@ export default function InvoiceDetail() {
                   placeholder="Add any notes or comments..."
                 />
               </div>
+              </div>
             </div>
+          </div>
+
+          {/* Right Column - Contract Analysis (1/3 width) */}
+          <div className="lg:col-span-1">
+            {invoice.extracted_json?.contract_match && (
+              <div className="bg-white rounded-lg shadow-md border border-gray-200 p-6 sticky top-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-semibold text-gray-900">Contract Analysis</h2>
+                  {invoice.extracted_json.contract_match.match_score >= 0.9 ? (
+                    <span className="px-2 py-1 bg-green-100 text-green-800 text-xs font-bold rounded">
+                      MATCH: {(invoice.extracted_json.contract_match.match_score * 100).toFixed(0)}%
+                    </span>
+                  ) : invoice.extracted_json.contract_match.match_score >= 0.7 ? (
+                    <span className="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs font-bold rounded">
+                      MATCH: {(invoice.extracted_json.contract_match.match_score * 100).toFixed(0)}%
+                    </span>
+                  ) : (
+                    <span className="px-2 py-1 bg-red-100 text-red-800 text-xs font-bold rounded">
+                      MATCH: {(invoice.extracted_json.contract_match.match_score * 100).toFixed(0)}%
+                    </span>
+                  )}
+                </div>
+                
+                {invoice.extracted_json.contract_match.status === 'NO_CONTRACT' ? (
+                  <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                    <p className="text-sm text-yellow-800">
+                      ⚠️ No active contract found for this vendor. Please verify terms manually.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {invoice.extracted_json.contract_match.discrepancies && invoice.extracted_json.contract_match.discrepancies.length > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium text-gray-700">Discrepancies Found:</p>
+                        {invoice.extracted_json.contract_match.discrepancies.map((disc: any, idx: number) => (
+                          <div key={idx} className={`p-3 rounded border ${
+                            disc.severity === 'high' ? 'bg-red-50 border-red-200' : 'bg-yellow-50 border-yellow-200'
+                          }`}>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold uppercase tracking-wider">
+                                {disc.severity}
+                              </span>
+                              <span className="text-sm font-semibold">{disc.field}</span>
+                            </div>
+                            <p className="text-xs mt-1 text-gray-600">{disc.message}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 bg-green-50 border border-green-200 rounded-lg flex items-center gap-3">
+                        <span className="text-green-600 text-xl">✓</span>
+                        <p className="text-sm text-green-800">
+                          Invoice matches contract terms perfectly.
+                        </p>
+                      </div>
+                    )}
+                    
+                    <div className="text-xs text-gray-500 pt-2 border-t border-gray-100">
+                      Contract ID: {invoice.extracted_json.contract_match.contract_id}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -305,6 +372,33 @@ export default function InvoiceDetail() {
         {/* Action Buttons */}
         <div className="mt-8 bg-white rounded-lg shadow-md border border-gray-200 p-6">
           <h3 className="font-semibold text-gray-900 mb-4">Review Actions</h3>
+          
+          {/* Quick Access to Dedicated Review Screens */}
+          {(invoice.status === 'PENDING_ACCURACY' || invoice.status === 'PENDING_COMPLIANCE') && (
+            <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+              <p className="text-sm font-medium text-blue-900 mb-3">
+                💡 Use our dedicated review screens for the best experience:
+              </p>
+              <div className="flex gap-3">
+                {invoice.status === 'PENDING_ACCURACY' && (
+                  <button
+                    onClick={() => navigate(`/invoices/${id}/accuracy-review`)}
+                    className="bg-gradient-to-r from-blue-600 to-blue-500 text-white px-6 py-2.5 rounded-lg shadow-md hover:shadow-lg hover:scale-105 transition-all duration-200 font-semibold text-sm"
+                  >
+                    📋 Open Accuracy Review →
+                  </button>
+                )}
+                {invoice.status === 'PENDING_COMPLIANCE' && (
+                  <button
+                    onClick={() => navigate(`/invoices/${id}/compliance-review`)}
+                    className="bg-gradient-to-r from-blue-600 to-blue-500 text-white px-6 py-2.5 rounded-lg shadow-md hover:shadow-lg hover:scale-105 transition-all duration-200 font-semibold text-sm"
+                  >
+                    🔍 Open Compliance Review →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           
           <div className="flex flex-wrap gap-3">
             {(invoice.status === 'PENDING_ACCURACY' || invoice.status === 'PENDING_COMPLIANCE') && (

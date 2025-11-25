@@ -11,6 +11,8 @@ import Login from './pages/Login'
 import Inbox from './pages/Inbox'
 import Chat from './pages/Chat'
 import InvoiceDetail from './pages/InvoiceDetail'
+import { AccuracyReviewScreen } from './pages/AccuracyReviewScreen'
+import { ComplianceReviewScreen } from './pages/ComplianceReviewScreen'
 
 // Import auth utilities
 import { isAuthenticated } from './lib/auth'
@@ -46,6 +48,22 @@ function App() {
           element={
             <ProtectedRoute>
               <InvoiceDetail />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoices/:id/accuracy-review"
+          element={
+            <ProtectedRoute>
+              <AccuracyReviewScreen />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoices/:id/compliance-review"
+          element={
+            <ProtectedRoute>
+              <ComplianceReviewScreen />
             </ProtectedRoute>
           }
         />

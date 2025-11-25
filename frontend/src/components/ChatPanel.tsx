@@ -3,13 +3,18 @@
  * Premium UI/UX Enhancement with glassmorphism, animations, and modern design
  */
 import React, { useState, useRef, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import { PremiumCard } from './PremiumCard'
+import { InvoiceActionCard } from './InvoiceActionCard'
+import { AccuracyReviewModal } from './AccuracyReviewModal'
+import { ComplianceReviewModal } from './ComplianceReviewModal'
 
 interface Message {
   role: 'user' | 'assistant'
   content: string
   timestamp: string
+  metadata?: any
 }
 
 interface ChatPanelProps {
@@ -20,9 +25,15 @@ interface ChatPanelProps {
 }
 
 export default function ChatPanel({ messages, onSendMessage, loading, sessionTitle }: ChatPanelProps) {
+  const navigate = useNavigate()
   const [input, setInput] = useState('')
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  
+  // Modal state
+  const [showAccuracyModal, setShowAccuracyModal] = useState(false)
+  const [showComplianceModal, setShowComplianceModal] = useState(false)
+  const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null)
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -62,6 +73,57 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
     'What pending invoices do we have?',
   ]
 
+  // Modal handlers
+  const handleOpenAccuracyReview = (invoiceId: string) => {
+    setActiveInvoiceId(invoiceId)
+    setShowAccuracyModal(true)
+  }
+
+  const handleOpenComplianceReview = (invoiceId: string) => {
+    setActiveInvoiceId(invoiceId)
+    setShowComplianceModal(true)
+  }
+
+  const handleCloseModal = () => {
+    setShowAccuracyModal(false)
+    setShowComplianceModal(false)
+    setActiveInvoiceId(null)
+  }
+
+  const handleApproveFromModal = async (invoiceId: string, comment?: string) => {
+    handleCloseModal()
+    // Send approval message to chat
+    onSendMessage(`Approve invoice ${invoiceId}${comment ? ` with comment: ${comment}` : ''}`)
+  }
+
+  const handleRejectFromModal = async (invoiceId: string, reason: string) => {
+    handleCloseModal()
+    // Send rejection message to chat
+    onSendMessage(`Reject invoice ${invoiceId} with reason: ${reason}`)
+  }
+
+  const handleEscalateFromModal = async (invoiceId: string, reason: string) => {
+    handleCloseModal()
+    // Send escalation message to chat
+    onSendMessage(`Escalate invoice ${invoiceId} with reason: ${reason}`)
+  }
+
+  const handleReviewClick = (invoiceId: string, stage: 'accuracy' | 'compliance') => {
+    if (stage === 'accuracy') {
+      handleOpenAccuracyReview(invoiceId)
+    } else {
+      handleOpenComplianceReview(invoiceId)
+    }
+  }
+
+  // Detect review stage from metadata
+  const getReviewStage = (metadata: any): 'accuracy' | 'compliance' | undefined => {
+    if (metadata?.related_resource?.review_data) {
+      return metadata.related_resource.review_data.review_stage
+    }
+    return undefined
+  }
+
   return (
     <div className="flex flex-col h-full bg-gradient-to-b from-white to-neutral-50">
       {/* Messages Area */}
@@ -94,7 +156,20 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
           </div>
         ) : (
           <>
-            {messages.map((message, index) => (
+            {messages.map((message, index) => {
+              // DEBUG LOGGING
+              if (message.role === 'assistant') {
+                console.log('=== ASSISTANT MESSAGE DEBUG ===');
+                console.log('Message index:', index);
+                console.log('Has metadata?', !!message.metadata);
+                console.log('Has related_resource?', !!message.metadata?.related_resource);
+                console.log('Has invoice_data?', !!message.metadata?.related_resource?.invoice_data);
+                console.log('Full metadata:', message.metadata);
+                console.log('Review stage:', getReviewStage(message.metadata));
+                console.log('================================');
+              }
+              
+              return (
               <div
                 key={index}
                 className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} animate-slide-in`}
@@ -147,6 +222,35 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
                         </div>
                       </div>
                       
+                      {/* Premium Action Card */}
+                      {message.metadata?.related_resource?.invoice_data && (
+                        <div className="mt-3 animate-slide-up" style={{ animationDelay: '200ms' } as React.CSSProperties}>
+                          <InvoiceActionCard
+                            invoice={message.metadata.related_resource.invoice_data}
+                            onApprove={async (invoiceId) => {
+                              try {
+                                const response = await fetch(`/api/v1/invoices/${invoiceId}/approve`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                });
+                                if (response.ok) {
+                                  alert('Invoice approved successfully!');
+                                  window.location.reload();
+                                } else {
+                                  throw new Error('Failed to approve invoice');
+                                }
+                              } catch (error) {
+                                alert('Failed to approve invoice. Please try again.');
+                                console.error('Approval error:', error);
+                              }
+                            }}
+                            onReviewClick={handleReviewClick}
+                            reviewStage={getReviewStage(message.metadata)}
+                            showActions={true}
+                          />
+                        </div>
+                      )}
+                      
                       {/* Copy button for assistant messages */}
                       {message.role === 'assistant' && (
                         <button
@@ -169,7 +273,7 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
                   </div>
                 </div>
               </div>
-            ))}
+            )})}
             
             {/* Loading Indicator */}
             {loading && (
@@ -243,6 +347,27 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
           </div>
         )}
       </div>
+
+      {/* Review Modals */}
+      {activeInvoiceId && (
+        <>
+          <AccuracyReviewModal
+            isOpen={showAccuracyModal}
+            invoiceId={activeInvoiceId}
+            onClose={handleCloseModal}
+            onApprove={handleApproveFromModal}
+            onReject={handleRejectFromModal}
+          />
+          <ComplianceReviewModal
+            isOpen={showComplianceModal}
+            invoiceId={activeInvoiceId}
+            onClose={handleCloseModal}
+            onApprove={handleApproveFromModal}
+            onReject={handleRejectFromModal}
+            onEscalate={handleEscalateFromModal}
+          />
+        </>
+      )}
     </div>
   )
 }

@@ -71,9 +71,10 @@ export const StatusBadge: React.FC<{ status: string; className?: string }> = ({
     EXTRACTED: { variant: 'info' },
     PENDING_ACCURACY: { variant: 'warning', pulse: true },
     PENDING_COMPLIANCE: { variant: 'warning', pulse: true },
+    PENDING_SENIOR_REVIEW: { variant: 'error', pulse: true },
     APPROVED: { variant: 'success' },
     REJECTED: { variant: 'error' },
-    ESCALATED: { variant: 'error' },
+    ESCALATED: { variant: 'error' }, // Legacy - migrated to PENDING_SENIOR_REVIEW
     pending: { variant: 'pending', pulse: true },
   };
 
