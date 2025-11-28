@@ -1,21 +1,29 @@
 """
-Contract lookup and upload router.
+Contract lookup, upload, and term management router.
 """
 import hashlib
 import uuid
 from datetime import datetime, date
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Query, status as http_status
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Query, Body, status as http_status
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Dict
+from pydantic import BaseModel
 
 from app.api.deps import get_db, get_current_user
-from app.db.models import Contract, User
+from app.db.models import Contract, User, Invoice
 from app.services.storage import minio_client
+from app.services.contracts.store import contract_store
+from app.services.contracts.match import contract_matcher
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+class ContractTermsUpdate(BaseModel):
+    """Schema for updating contract terms."""
+    parsed_terms: Dict
 
 
 def compute_sha256(file_data: bytes) -> str:
@@ -30,15 +38,17 @@ async def upload_contract(
     start_date: date = Query(..., description="Contract start date (YYYY-MM-DD)"),
     end_date: date = Query(..., description="Contract end date (YYYY-MM-DD)"),
     currency: str = Query(..., description="Currency code (e.g., USD, EUR)"),
+    auto_parse: bool = Query(True, description="Automatically parse contract terms"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
-    Upload contract file (PDF).
+    Upload contract file (PDF) with automatic term extraction.
     
     - Stores file in MinIO
-    - Creates contracts table row
-    - Accepts metadata: vendor_name, start_date, end_date, currency
+    - Automatically extracts contract terms using LLM (if auto_parse=true)
+    - Creates contract record with parsed terms
+    - Returns contract with extraction confidence
     """
     try:
         # Read file data
@@ -50,9 +60,6 @@ async def upload_contract(
                 status_code=http_status.HTTP_400_BAD_REQUEST,
                 detail="Only PDF files are supported"
             )
-        
-        # Compute SHA256 for deduplication
-        file_hash = compute_sha256(file_data)
         
         # Check if contract already exists
         existing_contract = db.query(Contract).filter(
@@ -67,55 +74,68 @@ async def upload_contract(
                 contract_id=str(existing_contract.id),
                 vendor_name=vendor_name
             )
+            # Generate presigned URL
+            pdf_url = None
+            if existing_contract.file_key:
+                try:
+                    pdf_url = minio_client.get_presigned_url(existing_contract.file_key, expiry=3600)
+                except Exception:
+                    pass
+            
             return {
                 "contract_id": str(existing_contract.id),
+                "vendor_name": existing_contract.vendor_name,
+                "start_date": existing_contract.start_date.isoformat(),
+                "end_date": existing_contract.end_date.isoformat(),
+                "currency": existing_contract.currency,
+                "parsed_terms": existing_contract.parsed_terms or {},
+                "extraction_confidence": float(existing_contract.extraction_confidence) if existing_contract.extraction_confidence else 0.0,
+                "review_status": existing_contract.review_status,
+                "pdf_url": pdf_url,
                 "message": "Contract already exists"
             }
         
-        # Generate unique file key
-        safe_vendor_name = vendor_name.replace(' ', '_').replace('/', '_')
-        contract_id = uuid.uuid4()
-        file_key = f"contracts/{safe_vendor_name}_{contract_id}.pdf"
-        
-        # Upload to MinIO
-        import io
-        file_stream = io.BytesIO(file_data)
-        minio_client.upload_file(
-            file_stream,
-            file_key,
-            file.content_type or "application/pdf"
-        )
-        
-        # Create contract row
-        contract = Contract(
-            id=contract_id,
+        # Use contract store to upload and parse
+        contract_id = contract_store.upload_contract(
+            db=db,
+            file_bytes=file_data,
+            content_type=file.content_type or "application/pdf",
             vendor_name=vendor_name,
             start_date=start_date,
             end_date=end_date,
             currency=currency.upper(),
-            file_key=file_key,
-            parsed_terms={},  # TODO: Implement contract parsing with LLM
-            created_at=datetime.utcnow()
+            auto_parse=auto_parse
         )
-        db.add(contract)
-        db.commit()
-        db.refresh(contract)
+        
+        # Fetch created contract
+        contract = contract_store.get_contract_by_id(db, contract_id)
+        
+        # Generate presigned URL
+        pdf_url = None
+        if contract.file_key:
+            try:
+                pdf_url = minio_client.get_presigned_url(contract.file_key, expiry=3600)
+            except Exception as e:
+                logger.warning("failed_to_generate_url", error=str(e))
         
         logger.info(
             "contract_uploaded",
             contract_id=str(contract.id),
             vendor_name=vendor_name,
-            file_key=file_key,
-            size=len(file_data)
+            auto_parse=auto_parse,
+            confidence=float(contract.extraction_confidence) if contract.extraction_confidence else 0.0
         )
         
         return {
             "contract_id": str(contract.id),
-            "vendor_name": vendor_name,
-            "start_date": start_date.isoformat(),
-            "end_date": end_date.isoformat(),
-            "currency": currency,
-            "file_key": file_key,
+            "vendor_name": contract.vendor_name,
+            "start_date": contract.start_date.isoformat(),
+            "end_date": contract.end_date.isoformat(),
+            "currency": contract.currency,
+            "parsed_terms": contract.parsed_terms or {},
+            "extraction_confidence": float(contract.extraction_confidence) if contract.extraction_confidence else 0.0,
+            "review_status": contract.review_status,
+            "pdf_url": pdf_url,
             "message": "Contract uploaded successfully"
         }
         
@@ -217,6 +237,9 @@ async def get_contract(
             "file_key": contract.file_key,
             "pdf_url": pdf_url,
             "parsed_terms": contract.parsed_terms or {},
+            "extraction_confidence": float(contract.extraction_confidence) if contract.extraction_confidence else 0.0,
+            "review_status": contract.review_status,
+            "last_reviewed_date": contract.last_reviewed_date.isoformat() if contract.last_reviewed_date else None,
             "created_at": contract.created_at.isoformat() if contract.created_at else None,
             "is_active": (
                 contract.start_date <= date.today() <= contract.end_date
@@ -233,4 +256,225 @@ async def get_contract(
         raise HTTPException(
             status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get contract: {str(e)}"
+        )
+
+
+@router.put("/{contract_id}/terms")
+async def update_contract_terms(
+    contract_id: str,
+    terms_update: ContractTermsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Manually update extracted contract terms.
+    
+    Allows reviewers to correct or enhance automatically extracted terms.
+    Updates review_status to 'reviewed' and sets last_reviewed_date.
+    """
+    try:
+        # Update terms using contract store
+        success = contract_store.update_contract_terms(
+            db=db,
+            contract_id=uuid.UUID(contract_id),
+            updated_terms=terms_update.parsed_terms,
+            user_id=current_user.id
+        )
+        
+        if not success:
+            raise HTTPException(
+                status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update contract terms"
+            )
+        
+        # Fetch updated contract
+        contract = contract_store.get_contract_by_id(db, uuid.UUID(contract_id))
+        
+        logger.info(
+            "contract_terms_updated",
+            contract_id=contract_id,
+            user_id=str(current_user.id)
+        )
+        
+        return {
+            "contract_id": str(contract.id),
+            "parsed_terms": contract.parsed_terms,
+            "review_status": contract.review_status,
+            "last_reviewed_date": contract.last_reviewed_date.isoformat() if contract.last_reviewed_date else None,
+            "message": "Contract terms updated successfully"
+        }
+        
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.error("update_terms_failed", contract_id=contract_id, error=str(e))
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to update terms: {str(e)}"
+        )
+
+
+@router.post("/{contract_id}/reparse")
+async def reparse_contract(
+    contract_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Re-run term extraction on existing contract.
+    
+    Downloads PDF from storage and re-parses with current LLM.
+    Useful for:
+    - Improving extraction with better prompts
+    - Re-extracting after model upgrades
+    - Fixing extraction errors
+    """
+    try:
+        # Reparse using contract store
+        result = contract_store.reparse_contract(
+            db=db,
+            contract_id=uuid.UUID(contract_id)
+        )
+        
+        logger.info(
+            "contract_reparsed",
+            contract_id=contract_id,
+            confidence=result["confidence"]
+        )
+        
+        return {
+            "contract_id": contract_id,
+            "parsed_terms": result["parsed_terms"],
+            "confidence": result["confidence"],
+            "message": "Contract reparsed successfully"
+        }
+        
+    except ValueError as e:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.error("reparse_failed", contract_id=contract_id, error=str(e))
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to reparse contract: {str(e)}"
+        )
+
+
+@router.get("/invoices/{invoice_id}/comparison")
+async def get_invoice_contract_comparison(
+    invoice_id: str,
+    db: Session = Depends(get_db)
+):
+    """
+    Get detailed comparison between invoice and its matched contract.
+    
+    Returns:
+    - Invoice data
+    - Contract data
+    - Categorized discrepancies
+    - Match score
+    - Side-by-side field comparison
+    """
+    try:
+        # Fetch invoice with line items
+        invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+        
+        if not invoice:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Invoice not found"
+            )
+        
+        # Fetch contract if matched
+        contract = None
+        if invoice.contract_id:
+            contract = db.query(Contract).filter(Contract.id == invoice.contract_id).first()
+        
+        if not contract:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="No contract matched to this invoice"
+            )
+        
+        # Prepare invoice data
+        invoice_data = {
+            "id": str(invoice.id),
+            "vendor_name": invoice.vendor_name,
+            "invoice_number": invoice.invoice_number,
+            "invoice_date": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
+            "currency": invoice.currency,
+            "total": float(invoice.total) if invoice.total else None,
+            "payment_terms": invoice.payment_terms,
+            "line_items": [
+                {
+                    "description": item.description,
+                    "quantity": float(item.quantity) if item.quantity else None,
+                    "unit_price": float(item.unit_price) if item.unit_price else None,
+                    "amount": float(item.amount) if item.amount else None
+                }
+                for item in invoice.line_items
+            ]
+        }
+        
+        # Prepare contract data
+        contract_data = {
+            "id": str(contract.id),
+            "vendor_name": contract.vendor_name,
+            "start_date": contract.start_date.isoformat() if contract.start_date else None,
+            "end_date": contract.end_date.isoformat() if contract.end_date else None,
+            "currency": contract.currency,
+            "parsed_terms": contract.parsed_terms or {}
+        }
+        
+        # Run enhanced matching
+        match_result = contract_matcher.match_invoice_to_contract(
+            invoice_data=invoice_data,
+            contract_data=contract_data,
+            use_llm=False  # Use deterministic checks only for UI
+        )
+        
+        # Get previous invoice dates for frequency check
+        previous_invoices = db.query(Invoice).filter(
+            Invoice.vendor_name == invoice.vendor_name,
+            Invoice.invoice_date < invoice.invoice_date,
+            Invoice.id != invoice.id
+        ).order_by(Invoice.invoice_date.desc()).limit(5).all()
+        
+        previous_dates = [
+            inv.invoice_date.isoformat() 
+            for inv in previous_invoices 
+            if inv.invoice_date
+        ]
+        
+        logger.info(
+            "invoice_contract_comparison",
+            invoice_id=invoice_id,
+            contract_id=str(contract.id),
+            discrepancies_count=len(match_result["discrepancies"]),
+            match_score=match_result["match_score"]
+        )
+        
+        return {
+            "invoice": invoice_data,
+            "contract": contract_data,
+            "match_score": match_result["match_score"],
+            "status": match_result["status"],
+            "discrepancies": match_result["discrepancies"],
+            "previous_invoice_dates": previous_dates
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("comparison_failed", invoice_id=invoice_id, error=str(e))
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get comparison: {str(e)}"
         )

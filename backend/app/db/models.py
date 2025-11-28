@@ -114,6 +114,9 @@ class Contract(Base):
     currency = Column(Text)
     file_key = Column(Text)
     parsed_terms = Column(JSONB)
+    extraction_confidence = Column(Numeric, default=0.0)
+    last_reviewed_date = Column(DateTime)
+    review_status = Column(Text, default='extracted')  # 'extracted', 'reviewed', 'approved'
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

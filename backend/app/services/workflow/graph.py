@@ -167,7 +167,8 @@ class InvoiceWorkflow:
     
     def validate_contract_node(self, state: InvoiceState) -> InvoiceState:
         """
-        Node: Validate invoice against contract terms.
+        Node: Validate invoice against contract terms using enhanced matching.
+        Performs comprehensive validation including line items, rates, coverage, and terms.
         """
         logger.info("validate_node_started", document_id=state["document_id"])
         
@@ -185,12 +186,21 @@ class InvoiceWorkflow:
         db = SessionLocal()
         try:
             from app.db.models import Contract, InvoiceDocument
+            from app.services.contracts.store import contract_store
             
-            # Find matching contract
+            # Find matching contract using enhanced fuzzy matching
             vendor_name = state["extracted"].get("vendor_name", "")
-            contract = db.query(Contract).filter(
-                Contract.vendor_name.ilike(f"%{vendor_name}%")
-            ).order_by(Contract.created_at.desc()).first()
+            currency = state["extracted"].get("currency")
+            invoice_date_str = state["extracted"].get("invoice_date")
+            invoice_date = datetime.strptime(invoice_date_str, "%Y-%m-%d").date() if invoice_date_str else None
+            
+            # Use contract store for better vendor matching
+            contract = contract_store.get_contract_by_vendor(
+                db=db,
+                vendor_name=vendor_name,
+                currency=currency,
+                invoice_date=invoice_date
+            )
             
             if not contract:
                 logger.warning("no_contract_found", vendor=vendor_name)
@@ -220,12 +230,27 @@ class InvoiceWorkflow:
                     "status": "VALIDATED"
                 }
             
-            # Prepare data for matching
+            # Get previous invoices for frequency validation
+            previous_invoices = db.query(Invoice).filter(
+                Invoice.vendor_name == vendor_name,
+                Invoice.invoice_date < invoice_date if invoice_date else True,
+                Invoice.status != "REJECTED"
+            ).order_by(Invoice.invoice_date.desc()).limit(5).all()
+            
+            previous_dates = [
+                inv.invoice_date.isoformat() 
+                for inv in previous_invoices 
+                if inv.invoice_date
+            ]
+            
+            # Prepare comprehensive invoice data
             invoice_data = {
                 "vendor_name": vendor_name,
-                "currency": state["extracted"].get("currency"),
+                "currency": currency,
                 "total": state["extracted"].get("total"),
-                "invoice_date": state["extracted"].get("invoice_date")
+                "invoice_date": invoice_date_str,
+                "payment_terms": state["extracted"].get("payment_terms"),
+                "line_items": state["extracted"].get("line_items", [])
             }
             
             contract_data = {
@@ -236,9 +261,12 @@ class InvoiceWorkflow:
                 "parsed_terms": contract.parsed_terms or {}
             }
             
-            # Run matcher
+            # Run enhanced matcher with all validators
             match_result = contract_matcher.match_invoice_to_contract(
-                invoice_data, contract_data, use_llm=settings.enable_ensemble
+                invoice_data=invoice_data,
+                contract_data=contract_data,
+                use_llm=False,  # Use deterministic checks
+                previous_invoice_dates=previous_dates
             )
             
             # Persist match result to InvoiceDocument
@@ -261,7 +289,8 @@ class InvoiceWorkflow:
             logger.info("validate_node_completed",
                        contract_id=str(contract.id),
                        match_score=match_result["match_score"],
-                       discrepancies=len(match_result["discrepancies"]))
+                       discrepancies=len(match_result["discrepancies"]),
+                       validation_status=match_result["status"])
             
             return {
                 **state,
