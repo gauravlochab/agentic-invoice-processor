@@ -147,7 +147,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
                       placeholder="0.00"
                     />
                   ) : (
-                    <span className="text-sm">{item.unit_price ? `$${item.unit_price.toFixed(2)}` : '-'}</span>
+                    <span className="text-sm">{item.unit_price ? item.unit_price.toFixed(2) : '-'}</span>
                   )}
                 </TableCell>
                 <TableCell>
@@ -160,7 +160,7 @@ export const LineItemsTable: React.FC<LineItemsTableProps> = ({
                       placeholder="0.00"
                     />
                   ) : (
-                    <span className="text-sm font-semibold">${item.amount.toFixed(2)}</span>
+                    <span className="text-sm font-semibold">{item.amount.toFixed(2)}</span>
                   )}
                 </TableCell>
                 {isEditing && (
