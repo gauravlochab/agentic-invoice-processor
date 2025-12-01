@@ -34,9 +34,10 @@ class ContractMatcher:
         Initialize contract matcher with LLM.
         
         Args:
-            model_name: OpenAI model name (defaults to settings.llm_model)
+            model_name: OpenAI model name (defaults to gpt-4o for best performance)
         """
-        self.model_name = model_name or settings.llm_model
+        # Use GPT-4o for best matching performance
+        self.model_name = model_name or "gpt-4o"
         
         # Initialize LLM for contract comparison
         if settings.openai_api_key:
@@ -45,11 +46,7 @@ class ContractMatcher:
                 temperature=0.0,
                 api_key=settings.openai_api_key
             )
-            
-            self.prompt = ChatPromptTemplate.from_messages([
-                ("system", CONTRACT_MATCH_SYSTEM_PROMPT),
-                ("user", CONTRACT_MATCH_USER_PROMPT)
-            ])
+            logger.info("contract_matcher_initialized", model=self.model_name)
         else:
             self.llm = None
             logger.warning("contract_matcher_without_llm", 
@@ -59,7 +56,7 @@ class ContractMatcher:
         self, 
         invoice_data: Dict, 
         contract_data: Dict,
-        use_llm: bool = False,
+        use_llm: bool = True,
         previous_invoice_dates: Optional[List[str]] = None
     ) -> Dict:
         """
@@ -71,7 +68,7 @@ class ContractMatcher:
         Args:
             invoice_data: Extracted invoice data with line_items
             contract_data: Contract data with parsed_terms
-            use_llm: Whether to use LLM for additional comparison (default False)
+            use_llm: Whether to use LLM for comprehensive comparison (default True for best accuracy)
             previous_invoice_dates: List of previous invoice dates from same vendor
             
         Returns:

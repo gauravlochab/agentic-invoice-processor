@@ -115,7 +115,7 @@ export default function Chat() {
     <div className="min-h-screen bg-gradient-to-br from-neutral-50 via-primary-50/30 to-neutral-100">
       <Navigation />
       
-      <main className="h-[calc(100vh-4rem)] flex overflow-hidden">
+      <main className="flex h-[calc(100vh-4rem)]">
         {/* Sidebar */}
         <ChatSidebar
           sessions={sessions}
@@ -127,47 +127,47 @@ export default function Chat() {
         />
 
         {/* Main Chat Area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="flex-1 flex flex-col min-h-0">
           {/* Premium Stats Cards Header */}
-          <div className="flex-shrink-0 bg-white/50 backdrop-blur-sm border-b border-neutral-200/50 px-6 py-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <PremiumCard className="stat-card p-4">
+          <div className="sticky top-0 z-10 bg-white border-b border-neutral-200 p-3 flex-none">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              <PremiumCard className="p-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-medium text-neutral-500 mb-1">Total Invoices</p>
-                    <p className="text-2xl font-bold text-neutral-900">{stats.total}</p>
+                    <p className="text-xs font-medium text-neutral-500">Total Invoices</p>
+                    <p className="text-xl font-bold text-neutral-900 mt-1">{stats.total}</p>
                   </div>
-                  <div className="text-2xl opacity-20">📊</div>
+                  <div className="text-xl opacity-20">📊</div>
                 </div>
               </PremiumCard>
 
-              <PremiumCard className="stat-card p-4">
+              <PremiumCard className="p-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-medium text-neutral-500 mb-1">Pending Review</p>
-                    <p className="text-2xl font-bold text-warning-600">{stats.pending}</p>
+                    <p className="text-xs font-medium text-neutral-500">Pending Review</p>
+                    <p className="text-xl font-bold text-warning-600 mt-1">{stats.pending}</p>
                   </div>
-                  <div className="text-2xl opacity-20">⏳</div>
+                  <div className="text-xl opacity-20">⏳</div>
                 </div>
               </PremiumCard>
 
-              <PremiumCard className="stat-card p-4">
+              <PremiumCard className="p-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-medium text-neutral-500 mb-1">Approved</p>
-                    <p className="text-2xl font-bold text-success-600">{stats.approved}</p>
+                    <p className="text-xs font-medium text-neutral-500">Approved</p>
+                    <p className="text-xl font-bold text-success-600 mt-1">{stats.approved}</p>
                   </div>
-                  <div className="text-2xl opacity-20">✅</div>
+                  <div className="text-xl opacity-20">✅</div>
                 </div>
               </PremiumCard>
 
-              <PremiumCard className="stat-card p-4">
+              <PremiumCard className="p-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-medium text-neutral-500 mb-1">Rejected</p>
-                    <p className="text-2xl font-bold text-error-600">{stats.rejected}</p>
+                    <p className="text-xs font-medium text-neutral-500">Rejected</p>
+                    <p className="text-xl font-bold text-error-600 mt-1">{stats.rejected}</p>
                   </div>
-                  <div className="text-2xl opacity-20">❌</div>
+                  <div className="text-xl opacity-20">❌</div>
                 </div>
               </PremiumCard>
             </div>

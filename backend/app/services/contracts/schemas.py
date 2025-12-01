@@ -30,16 +30,37 @@ class VolumeDiscount(BaseModel):
 
 class ContractTerms(BaseModel):
     """Structured contract terms extracted from PDF"""
+    # Core metadata (extracted from contract - optional to handle partial extractions)
+    vendor_name: Optional[str] = None
+    start_date: Optional[str] = None  # YYYY-MM-DD format
+    end_date: Optional[str] = None  # YYYY-MM-DD format
+    currency: Optional[str] = None
+    contract_number: Optional[str] = None
+    contract_value: Optional[Decimal] = None
+    
+    # Financial terms
     service_rates: List[ServiceRate] = Field(default_factory=list)
-    payment_terms: PaymentTerms
+    payment_terms: Optional[PaymentTerms] = None
+    billing_frequency: Optional[str] = None  # "monthly", "quarterly", "annual", "as-needed"
+    
+    # Service coverage
     covered_services: List[str] = Field(default_factory=list)
-    billing_frequency: str  # "monthly", "quarterly", "annual", "as-needed"
+    scope_of_work: Optional[str] = None
+    deliverables: List[str] = Field(default_factory=list)
+    
+    # Volume & limits
     volume_discounts: List[VolumeDiscount] = Field(default_factory=list)
     max_monthly_amount: Optional[Decimal] = None
     max_annual_amount: Optional[Decimal] = None
-    special_terms: Optional[str] = None
+    
+    # Contract management
     auto_renewal: bool = False
+    renewal_terms: Optional[str] = None
     notice_period_days: Optional[int] = None
+    termination_clauses: Optional[str] = None
+    penalties: Optional[str] = None
+    sla_terms: Optional[str] = None
+    special_terms: Optional[str] = None
 
 
 class EnhancedDiscrepancy(BaseModel):

@@ -180,17 +180,31 @@ class ContractParser:
             parsed_json: Raw parsed JSON
             
         Returns:
-            Validated terms dict
+            Validated terms dict (with Decimals converted to floats)
         """
         try:
             # Convert to Pydantic model for validation
             terms = ContractTerms(**parsed_json)
             # Convert back to dict for JSON storage
-            return terms.model_dump()
+            terms_dict = terms.model_dump()
+            # Convert all Decimal objects to float for JSON serialization
+            return self._convert_decimals_to_float(terms_dict)
         except Exception as e:
             logger.error("schema_validation_failed", error=str(e))
             # Try to salvage what we can
-            return self._create_minimal_terms(parsed_json)
+            result = self._create_minimal_terms(parsed_json)
+            return self._convert_decimals_to_float(result)
+    
+    def _convert_decimals_to_float(self, data):
+        """Recursively convert Decimal objects to float for JSON serialization."""
+        if isinstance(data, Decimal):
+            return float(data)
+        elif isinstance(data, dict):
+            return {k: self._convert_decimals_to_float(v) for k, v in data.items()}
+        elif isinstance(data, list):
+            return [self._convert_decimals_to_float(item) for item in data]
+        else:
+            return data
     
     def _create_minimal_terms(self, parsed_json: Dict) -> Dict:
         """
@@ -210,16 +224,28 @@ class ContractParser:
             payment_terms = {"net_days": 30}  # Default Net 30
         
         minimal_terms = {
+            "vendor_name": parsed_json.get("vendor_name"),
+            "start_date": parsed_json.get("start_date"),
+            "end_date": parsed_json.get("end_date"),
+            "currency": parsed_json.get("currency"),
+            "contract_number": parsed_json.get("contract_number"),
+            "contract_value": parsed_json.get("contract_value"),
             "service_rates": parsed_json.get("service_rates", []),
             "payment_terms": payment_terms,
+            "billing_frequency": parsed_json.get("billing_frequency"),
             "covered_services": parsed_json.get("covered_services", []),
-            "billing_frequency": parsed_json.get("billing_frequency", "monthly"),
+            "scope_of_work": parsed_json.get("scope_of_work"),
+            "deliverables": parsed_json.get("deliverables", []),
             "volume_discounts": parsed_json.get("volume_discounts", []),
             "max_monthly_amount": parsed_json.get("max_monthly_amount"),
             "max_annual_amount": parsed_json.get("max_annual_amount"),
-            "special_terms": parsed_json.get("special_terms"),
             "auto_renewal": parsed_json.get("auto_renewal", False),
-            "notice_period_days": parsed_json.get("notice_period_days")
+            "renewal_terms": parsed_json.get("renewal_terms"),
+            "notice_period_days": parsed_json.get("notice_period_days"),
+            "termination_clauses": parsed_json.get("termination_clauses"),
+            "penalties": parsed_json.get("penalties"),
+            "sla_terms": parsed_json.get("sla_terms"),
+            "special_terms": parsed_json.get("special_terms")
         }
         
         return minimal_terms
@@ -280,7 +306,7 @@ class ContractParser:
     
     def _calculate_confidence(
         self, 
-        terms: Dict, 
+        terms: Optional[Dict], 
         ocr_confidence: float,
         validation_issues: List[str]
     ) -> float:
@@ -288,13 +314,18 @@ class ContractParser:
         Calculate extraction confidence score.
         
         Args:
-            terms: Extracted contract terms
+            terms: Extracted contract terms (can be None if extraction failed)
             ocr_confidence: Confidence from OCR (0.0 - 1.0)
             validation_issues: List of validation issues
             
         Returns:
             Overall confidence score (0.0 - 1.0)
         """
+        # If terms is None, return 0 confidence
+        if terms is None:
+            logger.error("confidence_calculation_with_none_terms")
+            return 0.0
+        
         # Start with OCR confidence
         confidence = ocr_confidence
         
@@ -309,8 +340,11 @@ class ContractParser:
         completeness_score = 0.0
         if terms.get("service_rates"):
             completeness_score += 0.3
-        if terms.get("payment_terms", {}).get("net_days"):
+        
+        payment_terms = terms.get("payment_terms")
+        if payment_terms and isinstance(payment_terms, dict) and payment_terms.get("net_days"):
             completeness_score += 0.2
+        
         if terms.get("covered_services"):
             completeness_score += 0.2
         if terms.get("billing_frequency"):

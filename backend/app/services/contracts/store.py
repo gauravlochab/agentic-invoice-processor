@@ -5,13 +5,17 @@ from typing import Dict, Optional, List
 from datetime import datetime, date
 from difflib import SequenceMatcher
 import uuid
+import json
 
 from sqlalchemy.orm import Session
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.db.models import Contract
 from app.services.storage.minio_client import minio_client
 from app.services.contracts.parser import contract_parser
 from app.core.logging import get_logger
+from app.core.config import settings
 
 logger = get_logger(__name__)
 
@@ -25,36 +29,37 @@ class ContractStore:
         """Initialize contract store with parser and S3 client."""
         self.parser = contract_parser
         self.storage = minio_client
+        
+        # Initialize LLM for intelligent vendor matching
+        if settings.openai_api_key:
+            self.llm = ChatOpenAI(
+                model="gpt-4",
+                temperature=0,
+                api_key=settings.openai_api_key
+            )
+        else:
+            self.llm = None
+        
         logger.info("contract_store_initialized")
     
     def upload_contract(
         self,
         db: Session,
         file_bytes: bytes,
-        content_type: str,
-        vendor_name: str,
-        start_date: date,
-        end_date: date,
-        currency: str,
-        auto_parse: bool = True
+        content_type: str
     ) -> uuid.UUID:
         """
-        Upload contract file, optionally parse terms, and create DB record.
+        Upload contract file and automatically extract all terms including metadata.
         
         Args:
             db: Database session
             file_bytes: Contract PDF file bytes
             content_type: MIME type of file
-            vendor_name: Vendor name
-            start_date: Contract start date
-            end_date: Contract end date
-            currency: Contract currency
-            auto_parse: Whether to automatically parse terms (default True)
             
         Returns:
             UUID of created contract
         """
-        logger.info("uploading_contract", vendor=vendor_name, auto_parse=auto_parse)
+        logger.info("uploading_contract_with_auto_extraction")
         
         try:
             # Generate file key
@@ -62,29 +67,54 @@ class ContractStore:
             file_key = f"contracts/{contract_id}.pdf"
             
             # Upload to S3
+            from io import BytesIO
+            file_obj = BytesIO(file_bytes)
             self.storage.upload_file(
-                file_bytes,
+                file_obj,
                 file_key,
                 content_type=content_type
             )
             logger.info("contract_uploaded_to_s3", file_key=file_key)
             
-            # Parse terms if requested
+            # Always parse contract to extract all data
             parsed_terms = None
             extraction_confidence = 0.0
             review_status = "extracted"
+            vendor_name = "Unknown Vendor"
+            start_date = None
+            end_date = None
+            currency = "USD"
             
-            if auto_parse:
-                try:
-                    parse_result = self.parser.parse_contract(file_bytes, content_type)
-                    parsed_terms = parse_result["parsed_terms"]
-                    extraction_confidence = parse_result["confidence"]
-                    logger.info("contract_terms_parsed", confidence=extraction_confidence)
-                except Exception as e:
-                    logger.error("contract_parsing_failed", error=str(e))
-                    # Continue without parsed terms
-                    parsed_terms = None
-                    extraction_confidence = 0.0
+            try:
+                parse_result = self.parser.parse_contract(file_bytes, content_type)
+                parsed_terms = parse_result["parsed_terms"]
+                extraction_confidence = parse_result["confidence"]
+                
+                # Extract metadata from parsed terms
+                if parsed_terms:
+                    vendor_name = parsed_terms.get("vendor_name", "Unknown Vendor")
+                    
+                    # Parse dates if present
+                    if parsed_terms.get("start_date"):
+                        try:
+                            start_date = datetime.fromisoformat(parsed_terms["start_date"]).date()
+                        except (ValueError, TypeError):
+                            pass
+                    
+                    if parsed_terms.get("end_date"):
+                        try:
+                            end_date = datetime.fromisoformat(parsed_terms["end_date"]).date()
+                        except (ValueError, TypeError):
+                            pass
+                    
+                    currency = parsed_terms.get("currency", "USD")
+                
+                logger.info("contract_terms_parsed", 
+                           confidence=extraction_confidence,
+                           vendor=vendor_name)
+            except Exception as e:
+                logger.error("contract_parsing_failed", error=str(e))
+                # Continue with defaults
             
             # Create contract record
             contract = Contract(
@@ -192,15 +222,28 @@ class ContractStore:
         return best_contract
     
     def _vendor_similarity(self, name1: str, name2: str) -> float:
-        """Calculate similarity between vendor names."""
+        """
+        Calculate similarity between vendor names using LLM if available.
+        Falls back to fuzzy matching if LLM not available.
+        """
         if not name1 or not name2:
             return 0.0
         
+        # Quick exact match check
+        if name1.strip().lower() == name2.strip().lower():
+            return 1.0
+        
+        # Use LLM for intelligent matching if available
+        if self.llm:
+            try:
+                return self._llm_vendor_match(name1, name2)
+            except Exception as e:
+                logger.warning("llm_vendor_match_failed", error=str(e))
+                # Fall back to fuzzy matching
+        
+        # Fallback: Fuzzy matching
         n1 = name1.lower().strip()
         n2 = name2.lower().strip()
-        
-        if n1 == n2:
-            return 1.0
         
         # Sequence matcher
         seq_ratio = SequenceMatcher(None, n1, n2).ratio()
@@ -214,6 +257,70 @@ class ContractStore:
             return max(seq_ratio, token_ratio)
         
         return seq_ratio
+    
+    def _llm_vendor_match(self, name1: str, name2: str) -> float:
+        """
+        Use LLM to determine if two vendor names refer to the same company.
+        
+        Returns similarity score from 0.0 to 1.0
+        """
+        system_prompt = """You are a company name matching expert. Determine if two company names refer to the same entity.
+
+Consider:
+- Common abbreviations (Ltd, Pvt Ltd, Private Limited, Corp, Inc, LLC, AG, SA, GmbH, etc.)
+- Case differences
+- Punctuation differences  
+- Minor spelling variations
+- Legal entity suffixes
+- Parent/subsidiary relationships
+
+Return ONLY a JSON object:
+{{
+  "is_match": true or false,
+  "confidence": 0.0 to 1.0,
+  "reason": "brief explanation"
+}}"""
+        
+        user_prompt = f"""Company 1: "{name1}"
+Company 2: "{name2}"
+
+Are these the same company? Return JSON only."""
+        
+        try:
+            response = self.llm.invoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=user_prompt)
+            ])
+            
+            response_text = response.content.strip()
+            
+            # Handle markdown code blocks
+            if response_text.startswith("```"):
+                lines = response_text.split("\n")
+                response_text = "\n".join(lines[1:-1]) if len(lines) > 2 else response_text
+                response_text = response_text.strip()
+            
+            result = json.loads(response_text)
+            
+            if result.get("is_match", False):
+                confidence = float(result.get("confidence", 0.8))
+                logger.info("llm_vendor_match_success", 
+                           name1=name1,
+                           name2=name2,
+                           match=True,
+                           confidence=confidence,
+                           reason=result.get("reason"))
+                return confidence
+            else:
+                logger.info("llm_vendor_no_match",
+                           name1=name1,
+                           name2=name2,
+                           reason=result.get("reason"))
+                return 0.0
+                
+        except Exception as e:
+            logger.error("llm_vendor_match_error", error=str(e))
+            raise
     
     def reparse_contract(
         self,

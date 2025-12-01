@@ -13,7 +13,8 @@ EXTRACTION_SYSTEM_PROMPT = """You are a precise invoice extraction engine. Extra
 EXTRACTION_USER_PROMPT = """Extract invoice data from the following text and return it as a JSON object.
 
 Required fields:
-- vendor_name (string): The vendor/supplier name
+- vendor_name (string): The CLIENT/CUSTOMER name (look for "BILL TO", "Customer", "Client" - NOT "BILL FROM" or "Contractor")
+  IMPORTANT: Extract the company RECEIVING the invoice (BILL TO), NOT the company/person sending it (BILL FROM)
 - invoice_number (string): The invoice number
 - invoice_date (string): Date in YYYY-MM-DD format
 - currency (string): Currency code (USD, EUR, etc.)
@@ -31,6 +32,13 @@ Set missing optional fields to null.
 
 Invoice text:
 {raw_text}
+
+CRITICAL EXTRACTION RULES:
+1. vendor_name = The company RECEIVING the invoice (BILL TO section)
+2. Do NOT extract the contractor or person submitting the invoice (BILL FROM)
+3. Look for headers like "BILL TO:", "Customer:", "Client:", "Company:"
+4. If invoice shows "BILL FROM: Person Name" and "BILL TO: Company Name", extract "Company Name"
+5. Convert dates to YYYY-MM-DD format (e.g., "August 29, 2025" → "2025-08-29")
 
 Return ONLY valid JSON. No markdown, no prose."""
 
@@ -55,9 +63,25 @@ ACCURACY_HELPER_SYSTEM_PROMPT = """Highlight likely incorrect fields from invoic
 # A5 — Contract Term Extraction Prompt
 CONTRACT_PARSE_SYSTEM_PROMPT = """You are a precise contract term extraction engine. Extract structured contract terms from contract text strictly according to the JSON schema. If a field is missing or unclear, set it to null or use appropriate defaults. Do NOT guess critical financial details. Output JSON ONLY."""
 
-CONTRACT_PARSE_USER_PROMPT = """Extract contract terms from the following contract text and return it as a JSON object.
+CONTRACT_PARSE_USER_PROMPT = """Extract contract terms from the following contract text and return it as a FLAT JSON object (no nested sections).
 
-Required fields:
+Return a flat JSON with these fields at the top level:
+- vendor_name (string): The CLIENT/COMPANY name (look for "Client:", "Company receiving services" - NOT "Contractor:")
+  CRITICAL: Extract the company RECEIVING the services (CLIENT), NOT the contractor/service provider
+  Example: If contract shows "Client: Valory AG" and "Contractor: John Doe", extract "Valory AG"
+- start_date (string): Contract effective/start date in YYYY-MM-DD format
+  Look for: "Effective Date", "Start Date", "Agreement Date", signature dates
+  Convert to YYYY-MM-DD (e.g., "19 August 2024" → "2024-08-19")
+- end_date (string): Contract expiration/end date in YYYY-MM-DD format
+  If contract says "Not specified", "Indefinite", "Until terminated", set to null
+  Otherwise convert to YYYY-MM-DD
+- currency (string): Currency code (USD, EUR, GBP, INR, etc.)
+  Look in payment rate section, invoice cycle details, or financial terms
+- contract_number (string, optional): Contract reference or agreement number
+  Look for: "REF", "Agreement #", "Contract ID" in header
+- contract_value (number, optional): Total contract value if specified
+
+Financial Terms (Required):
 - service_rates (array): Array of service rates with:
   - service_name (string): Name of the service
   - rate (number): Rate amount
@@ -68,29 +92,51 @@ Required fields:
   - discount_percent (number, optional): Early payment discount percentage
   - discount_days (integer, optional): Days for early payment discount
   - late_fee_percent (number, optional): Late fee percentage
-- covered_services (array of strings): List of services covered by the contract
 - billing_frequency (string): One of "monthly", "quarterly", "annual", "as-needed"
 
-Optional fields:
+Service Coverage (Required):
+- covered_services (array of strings): List of services covered by the contract
+- scope_of_work (string, optional): High-level description of work scope
+- deliverables (array of strings, optional): Specific deliverables required
+
+Volume & Limits (Optional):
 - volume_discounts (array): Volume discount tiers with:
   - threshold_amount (number): Amount threshold for discount
   - discount_percent (number): Discount percentage at this tier
 - max_monthly_amount (number): Maximum monthly billing cap
 - max_annual_amount (number): Maximum annual billing cap
-- special_terms (string): Any special conditions or notes
+
+Contract Management (Optional):
 - auto_renewal (boolean): Whether contract auto-renews (default: false)
+- renewal_terms (string): Details about renewal process
 - notice_period_days (integer): Notice period required for termination
+- termination_clauses (string): Conditions for early termination
+- penalties (string): Penalty clauses for contract breach
+- sla_terms (string): Service Level Agreement commitments
+- special_terms (string): Any other special conditions or notes
 
 Contract text:
 {raw_text}
 
 Important extraction rules:
-1. For service rates, extract all mentioned services and their pricing
-2. Parse payment terms carefully (e.g., "Net 30" → net_days: 30, "2/10 Net 30" → discount_percent: 2, discount_days: 10, net_days: 30)
-3. List all services explicitly mentioned as covered
-4. Identify billing frequency from text (look for "monthly invoice", "quarterly billing", etc.)
-5. Extract volume discounts if tiered pricing is mentioned
-6. Look for caps or limits on total amounts
-7. Check for auto-renewal and termination notice clauses
+1. ALWAYS extract vendor_name, start_date, end_date, and currency from the contract header/signature pages
+2. For dates, convert to YYYY-MM-DD format (e.g., "January 1, 2024" → "2024-01-01")
+3. Extract ALL service rates mentioned, including one-time fees, recurring charges, and hourly rates
+4. Parse payment terms carefully (e.g., "Net 30" → net_days: 30, "2/10 Net 30" → discount_percent: 2, discount_days: 10, net_days: 30)
+5. List all services explicitly mentioned in scope or schedule sections
+6. Identify billing frequency from text (look for "monthly invoice", "quarterly billing", etc.)
+7. Extract volume discounts from tiered pricing tables
+8. Look for caps or limits on total amounts (monthly, annual, or per-service)
+9. Check signature pages and appendices for auto-renewal and termination clauses
+10. Extract SLA commitments if present (response times, uptime guarantees, etc.)
+11. Identify any penalty or liquidated damages clauses
+12. Capture contract number from header or footer
 
-Return ONLY valid JSON. No markdown, no prose."""
+CRITICAL FORMAT REQUIREMENTS:
+- Return a SINGLE FLAT JSON object
+- ALL fields must be at the TOP LEVEL (not nested in subsections)
+- DO NOT create sections like "core_contract_metadata", "financial_terms", "service_coverage", etc.
+- vendor_name, start_date, currency, service_rates, payment_terms, etc. should all be direct properties of the main JSON object
+- If you see labels like "Core Contract Metadata" or "Financial Terms" in this prompt, those are just organizational headers for YOU to read - do NOT use them as JSON keys
+
+Return ONLY valid JSON. No markdown, no prose, no explanatory text."""

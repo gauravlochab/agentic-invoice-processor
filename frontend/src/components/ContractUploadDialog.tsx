@@ -15,11 +15,6 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
   onSuccess,
 }) => {
   const [file, setFile] = useState<File | null>(null);
-  const [vendorName, setVendorName] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [currency, setCurrency] = useState('USD');
-  const [autoParse, setAutoParse] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [extractedTerms, setExtractedTerms] = useState<ContractTerms | null>(null);
@@ -47,34 +42,18 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
       return;
     }
 
-    if (!vendorName || !startDate || !endDate) {
-      setError('All fields are required');
-      return;
-    }
-
-    if (new Date(startDate) >= new Date(endDate)) {
-      setError('End date must be after start date');
-      return;
-    }
-
     try {
       setUploading(true);
-      setParsing(autoParse);
+      setParsing(true);
       setError('');
       setShowPreview(false);
 
-      const result = await contractsApi.upload(file, {
-        vendor_name: vendorName,
-        start_date: startDate,
-        end_date: endDate,
-        currency: currency,
-        auto_parse: autoParse,
-      });
+      const result = await contractsApi.upload(file);
 
       setParsing(false);
 
       // Show preview if terms were extracted
-      if (autoParse && result.parsed_terms && Object.keys(result.parsed_terms).length > 0) {
+      if (result.parsed_terms && Object.keys(result.parsed_terms).length > 0) {
         setExtractedTerms(result.parsed_terms);
         setExtractionConfidence(result.extraction_confidence);
         setShowPreview(true);
@@ -94,11 +73,6 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
   const handleSuccess = () => {
     // Reset form
     setFile(null);
-    setVendorName('');
-    setStartDate('');
-    setEndDate('');
-    setCurrency('USD');
-    setAutoParse(true);
     setExtractedTerms(null);
     setExtractionConfidence(null);
     setShowPreview(false);
@@ -185,93 +159,6 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
                     </label>
                   </div>
                 </div>
-
-                {/* Compact Form Fields */}
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Vendor Name - Full Width */}
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Vendor Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={vendorName}
-                      onChange={(e) => setVendorName(e.target.value)}
-                      placeholder="e.g., Acme Corporation"
-                      className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      disabled={uploading}
-                      required
-                    />
-                  </div>
-
-                  {/* Date Range */}
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Start Date <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
-                      className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      disabled={uploading}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      End Date <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      disabled={uploading}
-                      required
-                    />
-                  </div>
-
-                  {/* Currency - Compact */}
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Currency <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
-                      className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                      disabled={uploading}
-                    >
-                      <option value="USD">USD - US Dollar</option>
-                      <option value="EUR">EUR - Euro</option>
-                      <option value="GBP">GBP - British Pound</option>
-                      <option value="INR">INR - Indian Rupee</option>
-                      <option value="JPY">JPY - Japanese Yen</option>
-                      <option value="CNY">CNY - Chinese Yuan</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Auto-Parse Option - Compact */}
-                {!showPreview && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-md p-2">
-                    <label className="flex items-start gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={autoParse}
-                        onChange={(e) => setAutoParse(e.target.checked)}
-                        disabled={uploading}
-                        className="mt-0.5 h-4 w-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
-                      />
-                      <div className="flex-1">
-                        <div className="text-xs font-medium text-gray-900">
-                          Auto-extract contract terms with AI
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-                )}
 
                 {/* Parsing Progress - Compact */}
                 {parsing && (

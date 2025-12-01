@@ -265,7 +265,7 @@ class InvoiceWorkflow:
             match_result = contract_matcher.match_invoice_to_contract(
                 invoice_data=invoice_data,
                 contract_data=contract_data,
-                use_llm=False,  # Use deterministic checks
+                use_llm=True,  # Use GPT-4o for intelligent comprehensive matching
                 previous_invoice_dates=previous_dates
             )
             

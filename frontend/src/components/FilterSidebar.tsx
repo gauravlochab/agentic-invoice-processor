@@ -42,9 +42,9 @@ export default function FilterSidebar({ onFilterChange, vendors, statusCounts }:
   })
 
   const [expandedSections, setExpandedSections] = useState({
-    status: true,
-    date: true,
-    vendor: true
+    status: false,
+    date: false,
+    vendor: false
   })
 
   // Notify parent of filter changes

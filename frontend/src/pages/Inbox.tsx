@@ -301,9 +301,6 @@ export default function Inbox() {
                         <div className="text-xl font-bold gradient-text">
                           {formatCurrency(invoice.total, invoice.currency)}
                         </div>
-                        <div className="text-xs text-neutral-400 mt-1">
-                          {formatDate(invoice.invoice_date)}
-                        </div>
                       </div>
 
                       {/* Status Badge - Fixed width */}

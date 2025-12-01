@@ -34,11 +34,6 @@ def compute_sha256(file_data: bytes) -> str:
 @router.post("/upload")
 async def upload_contract(
     file: UploadFile = File(...),
-    vendor_name: str = Query(..., description="Vendor name"),
-    start_date: date = Query(..., description="Contract start date (YYYY-MM-DD)"),
-    end_date: date = Query(..., description="Contract end date (YYYY-MM-DD)"),
-    currency: str = Query(..., description="Currency code (e.g., USD, EUR)"),
-    auto_parse: bool = Query(True, description="Automatically parse contract terms"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -61,50 +56,11 @@ async def upload_contract(
                 detail="Only PDF files are supported"
             )
         
-        # Check if contract already exists
-        existing_contract = db.query(Contract).filter(
-            Contract.vendor_name == vendor_name,
-            Contract.start_date == start_date,
-            Contract.end_date == end_date
-        ).first()
-        
-        if existing_contract:
-            logger.info(
-                "duplicate_contract_detected",
-                contract_id=str(existing_contract.id),
-                vendor_name=vendor_name
-            )
-            # Generate presigned URL
-            pdf_url = None
-            if existing_contract.file_key:
-                try:
-                    pdf_url = minio_client.get_presigned_url(existing_contract.file_key, expiry=3600)
-                except Exception:
-                    pass
-            
-            return {
-                "contract_id": str(existing_contract.id),
-                "vendor_name": existing_contract.vendor_name,
-                "start_date": existing_contract.start_date.isoformat(),
-                "end_date": existing_contract.end_date.isoformat(),
-                "currency": existing_contract.currency,
-                "parsed_terms": existing_contract.parsed_terms or {},
-                "extraction_confidence": float(existing_contract.extraction_confidence) if existing_contract.extraction_confidence else 0.0,
-                "review_status": existing_contract.review_status,
-                "pdf_url": pdf_url,
-                "message": "Contract already exists"
-            }
-        
-        # Use contract store to upload and parse
+        # Use contract store to upload and parse (always auto-parse)
         contract_id = contract_store.upload_contract(
             db=db,
             file_bytes=file_data,
-            content_type=file.content_type or "application/pdf",
-            vendor_name=vendor_name,
-            start_date=start_date,
-            end_date=end_date,
-            currency=currency.upper(),
-            auto_parse=auto_parse
+            content_type=file.content_type or "application/pdf"
         )
         
         # Fetch created contract
@@ -121,22 +77,21 @@ async def upload_contract(
         logger.info(
             "contract_uploaded",
             contract_id=str(contract.id),
-            vendor_name=vendor_name,
-            auto_parse=auto_parse,
+            vendor_name=contract.vendor_name,
             confidence=float(contract.extraction_confidence) if contract.extraction_confidence else 0.0
         )
         
         return {
             "contract_id": str(contract.id),
             "vendor_name": contract.vendor_name,
-            "start_date": contract.start_date.isoformat(),
-            "end_date": contract.end_date.isoformat(),
+            "start_date": contract.start_date.isoformat() if contract.start_date else None,
+            "end_date": contract.end_date.isoformat() if contract.end_date else None,
             "currency": contract.currency,
             "parsed_terms": contract.parsed_terms or {},
             "extraction_confidence": float(contract.extraction_confidence) if contract.extraction_confidence else 0.0,
             "review_status": contract.review_status,
             "pdf_url": pdf_url,
-            "message": "Contract uploaded successfully"
+            "message": "Contract uploaded and terms extracted successfully"
         }
         
     except HTTPException:
