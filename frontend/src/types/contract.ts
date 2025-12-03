@@ -78,6 +78,24 @@ export interface EnhancedDiscrepancy {
   auto_resolvable: boolean;
 }
 
+export interface FieldMatchDetail {
+  field: string;
+  priority: 'high' | 'medium' | 'low';
+  invoiceValue: string | number | null;
+  contractValue: string | number | null;
+  matchScore: number; // 0-100
+  status: 'match' | 'partial' | 'mismatch';
+  notes?: string;
+}
+
+export interface EnhancedMatchAnalysis {
+  overallScore: number;
+  fieldMatches: FieldMatchDetail[];
+  discrepancies: EnhancedDiscrepancy[];
+  matchedFieldsCount: number;
+  totalFieldsCount: number;
+}
+
 export interface InvoiceContractComparison {
   invoice: {
     id: string;
@@ -106,4 +124,8 @@ export interface InvoiceContractComparison {
   status: 'VALIDATED' | 'VALIDATION_FAILED';
   discrepancies: EnhancedDiscrepancy[];
   previous_invoice_dates: string[];
+  // Enhanced field matching (optional, added for new functionality)
+  field_matches?: FieldMatchDetail[];
+  matched_count?: number;
+  total_count?: number;
 }

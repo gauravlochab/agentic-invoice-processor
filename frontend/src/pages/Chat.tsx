@@ -112,10 +112,10 @@ export default function Chat() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-neutral-50 via-primary-50/30 to-neutral-100">
+    <div className="h-screen flex flex-col bg-gradient-to-br from-neutral-50 via-primary-50/30 to-neutral-100 overflow-hidden">
       <Navigation />
       
-      <main className="flex h-[calc(100vh-4rem)]">
+      <main className="flex flex-1 min-h-0">
         {/* Sidebar */}
         <ChatSidebar
           sessions={sessions}
@@ -127,9 +127,9 @@ export default function Chat() {
         />
 
         {/* Main Chat Area */}
-        <div className="flex-1 flex flex-col min-h-0">
-          {/* Premium Stats Cards Header */}
-          <div className="sticky top-0 z-10 bg-white border-b border-neutral-200 p-3 flex-none">
+        <div className="flex-1 flex flex-col h-full overflow-hidden">
+          {/* Premium Stats Cards Header - Fixed at top */}
+          <div className="flex-none bg-white border-b border-neutral-200 p-3 z-10">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
               <PremiumCard className="p-3">
                 <div className="flex items-center justify-between">
@@ -182,8 +182,8 @@ export default function Chat() {
             </div>
           )}
 
-          {/* Chat Panel */}
-          <div className="flex-1 overflow-hidden">
+          {/* Chat Panel - Scrollable content area */}
+          <div className="flex-1 min-h-0 overflow-hidden">
             {!currentSession ? (
               <div className="h-full flex items-center justify-center p-8 animate-fade-in">
                 <div className="text-center max-w-2xl">

@@ -35,6 +35,29 @@ export interface ReviewMetadata {
   review_stage: 'accuracy' | 'compliance';
 }
 
+// Enhanced metadata structures for minimalist chat
+export interface InvoiceQualityCheck {
+  issue_count: number;
+  severity: 'clean' | 'warning' | 'critical';
+  issues: string[];
+  recommendations: string[];
+}
+
+export interface ContractMatchSummary {
+  match_score: number;
+  discrepancy_count: number;
+  high_priority_count: number;
+  can_approve: boolean;
+}
+
+export interface QuickAction {
+  id: string;
+  label: string;
+  icon: string;
+  prompt: string;
+  type: 'primary' | 'secondary' | 'danger';
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
@@ -57,8 +80,11 @@ export interface ChatMessage {
       };
       review_data?: {
         review_stage: 'accuracy' | 'compliance';
+        quality_check?: InvoiceQualityCheck;
+        contract_match?: ContractMatchSummary;
       };
     };
+    quick_actions?: QuickAction[];
   };
 }
 

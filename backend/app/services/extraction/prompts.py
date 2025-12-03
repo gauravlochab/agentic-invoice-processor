@@ -13,11 +13,14 @@ EXTRACTION_SYSTEM_PROMPT = """You are a precise invoice extraction engine. Extra
 EXTRACTION_USER_PROMPT = """Extract invoice data from the following text and return it as a JSON object.
 
 Required fields:
-- vendor_name (string): The CLIENT/CUSTOMER name (look for "BILL TO", "Customer", "Client" - NOT "BILL FROM" or "Contractor")
-  IMPORTANT: Extract the company RECEIVING the invoice (BILL TO), NOT the company/person sending it (BILL FROM)
+- vendor_name (string): The SERVICE PROVIDER/SELLER name (who is providing services/goods and issuing the invoice)
+  CRITICAL: This is the person/company PROVIDING services, NOT the customer being billed
+  Look for: Top of invoice header, "FROM:", "INVOICE FROM:", individual names at top, contractor names
+  For consultant/freelancer invoices: Extract the individual's or firm's name (e.g., "Gaurav", "ABC Consulting")
+  Do NOT extract the "SOLD TO" or "BILL TO" company - that is the CUSTOMER, not the vendor
 - invoice_number (string): The invoice number
 - invoice_date (string): Date in YYYY-MM-DD format
-- currency (string): Currency code (USD, EUR, etc.)
+- currency (string): Currency code (USD, EUR, INR, etc.)
 - total (number): Total amount
 - line_items (array): Array of line items, each with:
   - description (string): Item description
@@ -34,11 +37,14 @@ Invoice text:
 {raw_text}
 
 CRITICAL EXTRACTION RULES:
-1. vendor_name = The company RECEIVING the invoice (BILL TO section)
-2. Do NOT extract the contractor or person submitting the invoice (BILL FROM)
-3. Look for headers like "BILL TO:", "Customer:", "Client:", "Company:"
-4. If invoice shows "BILL FROM: Person Name" and "BILL TO: Company Name", extract "Company Name"
-5. Convert dates to YYYY-MM-DD format (e.g., "August 29, 2025" → "2025-08-29")
+1. vendor_name = The person/company PROVIDING services (at the TOP or "FROM" section)
+2. For consultant/freelancer invoices, the individual consultant IS the vendor
+3. Do NOT confuse with "SOLD TO" or "BILL TO" - that is the CUSTOMER receiving services
+4. Example structure:
+   - TOP: "Gaurav" (consultant) ← This is the VENDOR
+   - "SOLD TO: ABC Company" ← This is the CUSTOMER
+5. Convert dates to YYYY-MM-DD format (e.g., "01-12-25" → "2025-12-01")
+6. For dates like "DD-MM-YY", assume 20YY for year (e.g., "01-12-25" → "2025-12-01")
 
 Return ONLY valid JSON. No markdown, no prose."""
 
@@ -66,9 +72,11 @@ CONTRACT_PARSE_SYSTEM_PROMPT = """You are a precise contract term extraction eng
 CONTRACT_PARSE_USER_PROMPT = """Extract contract terms from the following contract text and return it as a FLAT JSON object (no nested sections).
 
 Return a flat JSON with these fields at the top level:
-- vendor_name (string): The CLIENT/COMPANY name (look for "Client:", "Company receiving services" - NOT "Contractor:")
-  CRITICAL: Extract the company RECEIVING the services (CLIENT), NOT the contractor/service provider
-  Example: If contract shows "Client: Valory AG" and "Contractor: John Doe", extract "Valory AG"
+- vendor_name (string): The SERVICE PROVIDER/CONTRACTOR name (who will provide services)
+  CRITICAL: Extract the person/company PROVIDING services (CONTRACTOR), NOT the client receiving them
+  Example: If contract shows "Client: RJT Compusolutions" and "Contractor: Gaurav", extract "Gaurav"
+  For consultant contracts: Extract the individual consultant's name (e.g., "Gaurav", "John Doe")
+  Do NOT extract the "Client" or "Company receiving services" - that is the CUSTOMER, not the vendor
 - start_date (string): Contract effective/start date in YYYY-MM-DD format
   Look for: "Effective Date", "Start Date", "Agreement Date", signature dates
   Convert to YYYY-MM-DD (e.g., "19 August 2024" → "2024-08-19")

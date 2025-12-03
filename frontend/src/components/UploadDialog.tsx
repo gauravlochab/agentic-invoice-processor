@@ -3,6 +3,7 @@
  */
 import React, { useState } from 'react'
 import { invoicesApi } from '../lib/api'
+import { UploadProgressBar, UploadStage } from './UploadProgressBar'
 
 interface UploadDialogProps {
   isOpen: boolean
@@ -13,6 +14,8 @@ interface UploadDialogProps {
 export default function UploadDialog({ isOpen, onClose, onSuccess }: UploadDialogProps) {
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadStage, setUploadStage] = useState<UploadStage>('uploading')
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [error, setError] = useState('')
 
   if (!isOpen) return null
@@ -33,13 +36,43 @@ export default function UploadDialog({ isOpen, onClose, onSuccess }: UploadDialo
     try {
       setUploading(true)
       setError('')
+      
+      // Stage 1: Uploading file (0-30%)
+      setUploadStage('uploading')
+      setUploadProgress(10)
+      
+      // Simulate upload progress
+      const uploadProgressInterval = setInterval(() => {
+        setUploadProgress(prev => Math.min(prev + 5, 30))
+      }, 200)
+      
       await invoicesApi.upload(file)
+      clearInterval(uploadProgressInterval)
+      
+      // Stage 2: Processing (30-60%)
+      setUploadStage('processing')
+      setUploadProgress(40)
+      await new Promise(resolve => setTimeout(resolve, 500))
+      setUploadProgress(60)
+      
+      // Stage 3: Extracting (60-100%)
+      setUploadStage('extracting')
+      setUploadProgress(75)
+      await new Promise(resolve => setTimeout(resolve, 500))
+      setUploadProgress(90)
+      await new Promise(resolve => setTimeout(resolve, 300))
+      
+      // Complete
+      setUploadStage('complete')
+      setUploadProgress(100)
+      await new Promise(resolve => setTimeout(resolve, 500))
       
       // Success!
       onSuccess()
       onClose()
       setFile(null)
     } catch (err: any) {
+      setUploadStage('error')
       setError(err.message || 'Upload failed')
     } finally {
       setUploading(false)
@@ -57,7 +90,26 @@ export default function UploadDialog({ isOpen, onClose, onSuccess }: UploadDialo
 
         {/* Body */}
         <div className="p-6">
-          {error && (
+          {/* Upload Progress Bar */}
+          {uploading && (
+            <div className="mb-4">
+              <UploadProgressBar
+                stage={uploadStage}
+                progress={uploadProgress}
+                message={
+                  uploadStage === 'uploading' ? 'Uploading file to server...' :
+                  uploadStage === 'processing' ? 'Processing document...' :
+                  uploadStage === 'extracting' ? 'Extracting invoice data...' :
+                  uploadStage === 'complete' ? 'Upload complete!' :
+                  'Upload failed'
+                }
+                fileName={file?.name}
+                error={error}
+              />
+            </div>
+          )}
+
+          {error && !uploading && (
             <div className="mb-4 bg-red-100 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
               {error}
             </div>

@@ -9,6 +9,7 @@ import { PremiumCard } from './PremiumCard'
 import { InvoiceActionCard } from './InvoiceActionCard'
 import { AccuracyReviewModal } from './AccuracyReviewModal'
 import { ComplianceReviewModal } from './ComplianceReviewModal'
+import { invoicesApi } from '../lib/api'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -69,7 +70,7 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
 
   const suggestedCommands = [
     'Show me all pending accuracy invoices',
-    'List invoices with status PENDING_COMPLIANCE',
+    'List invoices with Pending Compliance status',
     'What pending invoices do we have?',
   ]
 
@@ -125,9 +126,9 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
   }
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-b from-white to-neutral-50">
-      {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
+    <div className="flex flex-col h-full bg-gradient-to-b from-white to-neutral-50 overflow-hidden">
+      {/* Messages Area - Scrollable */}
+      <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin min-h-0">
         {messages.length === 0 ? (
           <div className="text-center py-12 animate-fade-in">
             <div className="relative inline-block mb-8">
@@ -216,8 +217,9 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
                           ) : (
                             <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>
                           )}
-                          <p className={`text-xs mt-2 ${message.role === 'user' ? 'text-primary-100' : 'text-neutral-500'}`}>
-                            {new Date(message.timestamp).toLocaleTimeString()}
+                          {/* Timestamp hidden for cleaner UI - shows on hover */}
+                          <p className={`text-xs mt-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${message.role === 'user' ? 'text-primary-100' : 'text-neutral-500'}`}>
+                            {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </p>
                         </div>
                       </div>
@@ -228,21 +230,10 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
                           <InvoiceActionCard
                             invoice={message.metadata.related_resource.invoice_data}
                             onApprove={async (invoiceId) => {
-                              try {
-                                const response = await fetch(`/api/v1/invoices/${invoiceId}/approve`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                });
-                                if (response.ok) {
-                                  alert('Invoice approved successfully!');
-                                  window.location.reload();
-                                } else {
-                                  throw new Error('Failed to approve invoice');
-                                }
-                              } catch (error) {
-                                alert('Failed to approve invoice. Please try again.');
-                                console.error('Approval error:', error);
-                              }
+                              // Send approval through chat instead of direct API
+                              // This ensures the bot responds with confirmation
+                              const invoiceData = message.metadata.related_resource.invoice_data;
+                              onSendMessage(`Approve invoice ${invoiceData.invoice_number}`);
                             }}
                             onReviewClick={handleReviewClick}
                             reviewStage={getReviewStage(message.metadata)}

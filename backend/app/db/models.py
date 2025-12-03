@@ -67,7 +67,7 @@ class Invoice(Base):
     purchase_order = Column(Text)
     payment_terms = Column(Text)
     purpose_summary = Column(String(50))  # AI-generated 3-4 word summary of invoice purpose
-    status = Column(Text, nullable=False)  # EXTRACTED|PENDING_ACCURACY|PENDING_COMPLIANCE|APPROVED|REJECTED|ESCALATED
+    status = Column(Text, nullable=False)  # EXTRACTED|PENDING_ACCURACY|PENDING_COMPLIANCE|APPROVED|REJECTED|PENDING_SENIOR_REVIEW
     assigned_user = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     # Contract matching fields
     contract_id = Column(UUID(as_uuid=True), ForeignKey("contracts.id"))

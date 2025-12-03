@@ -26,7 +26,7 @@ const STATUSES = [
   { key: 'EXTRACTED', label: 'Extracted', variant: 'info' as const },
   { key: 'PENDING_ACCURACY', label: 'Pending Accuracy', variant: 'warning' as const },
   { key: 'PENDING_COMPLIANCE', label: 'Pending Compliance', variant: 'warning' as const },
-  { key: 'PENDING_SENIOR_REVIEW', label: 'Senior Review', variant: 'error' as const },
+  { key: 'PENDING_SENIOR_REVIEW', label: 'Senior Review', variant: 'warning' as const },
   { key: 'APPROVED', label: 'Approved', variant: 'success' as const },
   { key: 'REJECTED', label: 'Rejected', variant: 'error' as const },
   { key: 'ESCALATED', label: 'Escalated (Legacy)', variant: 'error' as const },

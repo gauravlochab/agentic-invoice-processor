@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { contractsApi } from '../lib/api';
 import type { ContractTerms } from '../types/contract';
+import { UploadProgressBar, UploadStage } from './UploadProgressBar';
 
 interface ContractUploadDialogProps {
   isOpen: boolean;
@@ -16,6 +17,8 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
 }) => {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<UploadStage>('uploading');
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [parsing, setParsing] = useState(false);
   const [extractedTerms, setExtractedTerms] = useState<ContractTerms | null>(null);
   const [extractionConfidence, setExtractionConfidence] = useState<number | null>(null);
@@ -48,9 +51,37 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
       setError('');
       setShowPreview(false);
 
+      // Stage 1: Uploading (0-40%)
+      setUploadStage('uploading');
+      setUploadProgress(10);
+      
+      // Simulate upload progress
+      const uploadProgressInterval = setInterval(() => {
+        setUploadProgress(prev => Math.min(prev + 5, 40));
+      }, 200);
+
       const result = await contractsApi.upload(file);
+      clearInterval(uploadProgressInterval);
+
+      // Stage 2: Processing/OCR (40-70%)
+      setUploadStage('processing');
+      setUploadProgress(50);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      setUploadProgress(70);
+
+      // Stage 3: Extracting terms (70-100%)
+      setUploadStage('extracting');
+      setUploadProgress(80);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      setUploadProgress(95);
+      await new Promise(resolve => setTimeout(resolve, 200));
 
       setParsing(false);
+
+      // Complete
+      setUploadStage('complete');
+      setUploadProgress(100);
+      await new Promise(resolve => setTimeout(resolve, 500));
 
       // Show preview if terms were extracted
       if (result.parsed_terms && Object.keys(result.parsed_terms).length > 0) {
@@ -63,6 +94,7 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
       // Reset form and close
       handleSuccess();
     } catch (err: any) {
+      setUploadStage('error');
       setError(err.message || 'Failed to upload contract');
       setParsing(false);
     } finally {
@@ -160,15 +192,22 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
                   </div>
                 </div>
 
-                {/* Parsing Progress - Compact */}
-                {parsing && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-md p-2">
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 text-blue-600 animate-spin" />
-                      <div className="text-xs font-medium text-gray-900">
-                        Extracting contract terms...
-                      </div>
-                    </div>
+                {/* Upload Progress Bar */}
+                {uploading && (
+                  <div className="mb-3">
+                    <UploadProgressBar
+                      stage={uploadStage}
+                      progress={uploadProgress}
+                      message={
+                        uploadStage === 'uploading' ? 'Uploading PDF to server...' :
+                        uploadStage === 'processing' ? 'Processing and scanning document...' :
+                        uploadStage === 'extracting' ? 'Extracting contract terms...' :
+                        uploadStage === 'complete' ? 'Upload complete!' :
+                        'Upload failed'
+                      }
+                      fileName={file?.name}
+                      error={error}
+                    />
                   </div>
                 )}
 
@@ -192,8 +231,8 @@ export const ContractUploadDialog: React.FC<ContractUploadDialogProps> = ({
                   </div>
                 )}
 
-                {/* Error Message - Compact */}
-                {error && (
+                {/* Error Message - Compact (only show when not uploading) */}
+                {error && !uploading && (
                   <div className="bg-red-50 border border-red-200 rounded-md p-2">
                     <div className="flex items-center gap-2">
                       <AlertCircle className="h-4 w-4 text-red-600 flex-shrink-0" />

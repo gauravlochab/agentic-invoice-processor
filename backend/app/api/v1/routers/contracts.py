@@ -408,12 +408,16 @@ async def get_invoice_contract_comparison(
             if inv.invoice_date
         ]
         
+        # Generate field-by-field matching details
+        field_matches = _generate_field_matches(invoice_data, contract_data)
+        
         logger.info(
             "invoice_contract_comparison",
             invoice_id=invoice_id,
             contract_id=str(contract.id),
             discrepancies_count=len(match_result["discrepancies"]),
-            match_score=match_result["match_score"]
+            match_score=match_result["match_score"],
+            field_matches_count=len(field_matches)
         )
         
         return {
@@ -422,7 +426,10 @@ async def get_invoice_contract_comparison(
             "match_score": match_result["match_score"],
             "status": match_result["status"],
             "discrepancies": match_result["discrepancies"],
-            "previous_invoice_dates": previous_dates
+            "previous_invoice_dates": previous_dates,
+            "field_matches": field_matches,
+            "matched_count": sum(1 for f in field_matches if f["status"] == "match"),
+            "total_count": len(field_matches)
         }
         
     except HTTPException:
@@ -433,3 +440,157 @@ async def get_invoice_contract_comparison(
             status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get comparison: {str(e)}"
         )
+
+
+def _generate_field_matches(invoice_data: Dict, contract_data: Dict) -> List[Dict]:
+    """
+    Generate field-by-field match analysis.
+    
+    Returns list of field match details with scores and status.
+    """
+    from difflib import SequenceMatcher
+    
+    def calculate_similarity(val1: any, val2: any) -> float:
+        """Calculate similarity score between two values (0-100)."""
+        if val1 == val2:
+            return 100.0
+        if val1 is None or val2 is None:
+            return 0.0
+        
+        # Convert to strings for comparison
+        str1 = str(val1).lower().strip()
+        str2 = str(val2).lower().strip()
+        
+        if str1 == str2:
+            return 100.0
+        
+        # Use sequence matcher for fuzzy matching
+        ratio = SequenceMatcher(None, str1, str2).ratio()
+        return round(ratio * 100, 1)
+    
+    def get_status(score: float) -> str:
+        """Determine match status based on score."""
+        if score >= 95:
+            return "match"
+        elif score >= 70:
+            return "partial"
+        else:
+            return "mismatch"
+    
+    field_matches = []
+    
+    # High priority fields
+    # Vendor name
+    vendor_score = calculate_similarity(
+        invoice_data.get("vendor_name"),
+        contract_data.get("vendor_name")
+    )
+    field_matches.append({
+        "field": "vendor_name",
+        "priority": "high",
+        "invoiceValue": invoice_data.get("vendor_name"),
+        "contractValue": contract_data.get("vendor_name"),
+        "matchScore": vendor_score,
+        "status": get_status(vendor_score),
+        "notes": "Minor name variation" if vendor_score >= 70 and vendor_score < 95 else None
+    })
+    
+    # Currency
+    currency_score = calculate_similarity(
+        invoice_data.get("currency"),
+        contract_data.get("currency")
+    )
+    field_matches.append({
+        "field": "currency",
+        "priority": "high",
+        "invoiceValue": invoice_data.get("currency"),
+        "contractValue": contract_data.get("currency"),
+        "matchScore": currency_score,
+        "status": get_status(currency_score)
+    })
+    
+    # Invoice total (compared to contract limits if available)
+    invoice_total = invoice_data.get("total")
+    contract_terms = contract_data.get("parsed_terms", {})
+    max_amount = contract_terms.get("max_monthly_amount") or contract_terms.get("max_annual_amount")
+    
+    if invoice_total and max_amount:
+        # Check if within limits
+        total_score = 100.0 if invoice_total <= max_amount else 50.0
+        field_matches.append({
+            "field": "invoice_total",
+            "priority": "high",
+            "invoiceValue": invoice_total,
+            "contractValue": f"Max: {max_amount}",
+            "matchScore": total_score,
+            "status": get_status(total_score),
+            "notes": "Amount exceeds contract maximum" if total_score < 95 else None
+        })
+    else:
+        field_matches.append({
+            "field": "invoice_total",
+            "priority": "high",
+            "invoiceValue": invoice_total,
+            "contractValue": "No limit specified",
+            "matchScore": 100.0,
+            "status": "match"
+        })
+    
+    # Payment terms
+    invoice_terms = invoice_data.get("payment_terms", "")
+    contract_terms_obj = contract_terms.get("payment_terms", {})
+    contract_net_days = contract_terms_obj.get("net_days") if isinstance(contract_terms_obj, dict) else None
+    
+    if contract_net_days:
+        payment_score = calculate_similarity(invoice_terms, f"Net {contract_net_days}")
+        field_matches.append({
+            "field": "payment_terms",
+            "priority": "high",
+            "invoiceValue": invoice_terms or "Not specified",
+            "contractValue": f"Net {contract_net_days}",
+            "matchScore": payment_score,
+            "status": get_status(payment_score)
+        })
+    
+    # Medium priority fields
+    # Invoice date (check if within contract period)
+    invoice_date_str = invoice_data.get("invoice_date")
+    contract_start = contract_data.get("start_date")
+    contract_end = contract_data.get("end_date")
+    
+    if invoice_date_str and contract_start and contract_end:
+        from datetime import datetime
+        try:
+            invoice_date = datetime.fromisoformat(invoice_date_str.replace('Z', '+00:00')).date() if isinstance(invoice_date_str, str) else invoice_date_str
+            start_date = datetime.fromisoformat(contract_start.replace('Z', '+00:00')).date() if isinstance(contract_start, str) else contract_start
+            end_date = datetime.fromisoformat(contract_end.replace('Z', '+00:00')).date() if isinstance(contract_end, str) else contract_end
+            
+            date_in_range = start_date <= invoice_date <= end_date
+            date_score = 100.0 if date_in_range else 30.0
+            
+            field_matches.append({
+                "field": "invoice_date",
+                "priority": "medium",
+                "invoiceValue": invoice_date_str,
+                "contractValue": f"{contract_start} to {contract_end}",
+                "matchScore": date_score,
+                "status": get_status(date_score),
+                "notes": "Invoice date outside contract period" if not date_in_range else None
+            })
+        except:
+            # If date parsing fails, skip this field
+            pass
+    
+    # Invoice number (just list it, always matches)
+    invoice_number = invoice_data.get("invoice_number")
+    if invoice_number:
+        field_matches.append({
+            "field": "invoice_number",
+            "priority": "medium",
+            "invoiceValue": invoice_number,
+            "contractValue": "—",
+            "matchScore": 100.0,
+            "status": "match"
+        })
+    
+    return field_matches

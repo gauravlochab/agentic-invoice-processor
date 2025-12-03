@@ -165,12 +165,12 @@ class ContractStore:
         """
         Find best matching active contract for vendor.
         
-        Uses fuzzy matching on vendor name and filters by currency and date validity.
+        Uses fuzzy matching on vendor name and prioritizes currency and date validity.
         
         Args:
             db: Database session
             vendor_name: Vendor name to match
-            currency: Optional currency filter
+            currency: Optional currency to prioritize (not required)
             invoice_date: Optional date to check contract validity
             
         Returns:
@@ -178,20 +178,14 @@ class ContractStore:
         """
         logger.info("searching_contract", vendor=vendor_name, currency=currency)
         
-        # Get all contracts
-        query = db.query(Contract)
-        
-        # Filter by currency if provided
-        if currency:
-            query = query.filter(Contract.currency == currency)
-        
-        contracts = query.all()
+        # Get ALL contracts (don't filter by currency yet)
+        contracts = db.query(Contract).all()
         
         if not contracts:
             logger.warning("no_contracts_found")
             return None
         
-        # Score contracts by vendor name similarity
+        # Score contracts by vendor name similarity, currency match, and date validity
         scored_contracts = []
         for contract in contracts:
             # Fuzzy match vendor names
@@ -206,18 +200,33 @@ class ContractStore:
                     else True
                 )
             
-            if similarity >= 0.7 and is_valid:  # 70% similarity threshold
-                scored_contracts.append((contract, similarity))
+            # Only consider contracts with 70%+ vendor similarity and valid dates
+            if similarity >= 0.7 and is_valid:
+                # Calculate composite score: vendor similarity + currency match bonus
+                currency_match = (contract.currency == currency) if currency else False
+                composite_score = similarity + (0.1 if currency_match else 0.0)
+                
+                scored_contracts.append((contract, composite_score, similarity, currency_match))
+                
+                logger.info("contract_candidate",
+                           contract_id=str(contract.id),
+                           vendor_similarity=similarity,
+                           currency_match=currency_match,
+                           composite_score=composite_score)
         
         if not scored_contracts:
             logger.warning("no_matching_contracts", vendor=vendor_name)
             return None
         
-        # Return contract with highest similarity
-        best_contract = max(scored_contracts, key=lambda x: x[1])[0]
+        # Return contract with highest composite score
+        best_match = max(scored_contracts, key=lambda x: x[1])
+        best_contract, composite_score, similarity, currency_match = best_match
+        
         logger.info("contract_matched", 
                    contract_id=str(best_contract.id),
-                   similarity=max(scored_contracts, key=lambda x: x[1])[1])
+                   vendor_similarity=similarity,
+                   currency_match=currency_match,
+                   composite_score=composite_score)
         
         return best_contract
     
@@ -260,19 +269,26 @@ class ContractStore:
     
     def _llm_vendor_match(self, name1: str, name2: str) -> float:
         """
-        Use LLM to determine if two vendor names refer to the same company.
+        Use LLM to determine if two vendor names refer to the same entity.
         
         Returns similarity score from 0.0 to 1.0
         """
-        system_prompt = """You are a company name matching expert. Determine if two company names refer to the same entity.
+        system_prompt = """You are a vendor name matching expert. Determine if two vendor names refer to the same person or company.
 
-Consider:
+IMPORTANT: Vendors can be either COMPANIES or INDIVIDUAL PEOPLE. Match them accordingly.
+
+For PEOPLE, consider:
+- Personal titles: Mr., Mrs., Ms., Dr., Prof., etc. should be IGNORED
+- First name and last name matches are what matters
+- Example: "Gaurav" = "Mr. Gaurav" (MATCH!)
+- Example: "John Smith" = "Dr. John Smith" (MATCH!)
+
+For COMPANIES, consider:
 - Common abbreviations (Ltd, Pvt Ltd, Private Limited, Corp, Inc, LLC, AG, SA, GmbH, etc.)
 - Case differences
 - Punctuation differences  
 - Minor spelling variations
-- Legal entity suffixes
-- Parent/subsidiary relationships
+- Example: "Microsoft India" = "Microsoft India Pvt Ltd" (MATCH!)
 
 Return ONLY a JSON object:
 {{
@@ -281,10 +297,10 @@ Return ONLY a JSON object:
   "reason": "brief explanation"
 }}"""
         
-        user_prompt = f"""Company 1: "{name1}"
-Company 2: "{name2}"
+        user_prompt = f"""Vendor 1: "{name1}"
+Vendor 2: "{name2}"
 
-Are these the same company? Return JSON only."""
+Are these the same vendor (person OR company)? Return JSON only."""
         
         try:
             response = self.llm.invoke([

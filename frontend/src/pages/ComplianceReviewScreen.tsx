@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
+import { FieldMatchingTable, FieldMatchDetail } from '../components/FieldMatchingTable';
 
 // Configure PDF.js worker - use local worker from node_modules
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -57,6 +58,7 @@ export const ComplianceReviewScreen: React.FC<ComplianceReviewScreenProps> = ({
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [contractPdfUrl, setContractPdfUrl] = useState<string | null>(null);
   const [contractMatch, setContractMatch] = useState<ContractMatch | null>(null);
+  const [fieldMatches, setFieldMatches] = useState<FieldMatchDetail[]>([]);
   const [pageNumber, setPageNumber] = useState(1);
   const [numPages, setNumPages] = useState<number | null>(null);
   const [scale, setScale] = useState(1.0);
@@ -86,13 +88,41 @@ export const ComplianceReviewScreen: React.FC<ComplianceReviewScreenProps> = ({
         const invoiceData = await invoiceResponse.json();
         setInvoice(invoiceData);
 
-        // Set contract match data from invoice response
-        if (invoiceData.contract_id && invoiceData.match_score !== undefined) {
-          setContractMatch({
-            match_score: invoiceData.match_score * 100, // Convert 0.67 to 67%
-            matched_fields: [], // We don't track individual matched fields yet
-            discrepancies: invoiceData.discrepancies || []
-          });
+        // Fetch detailed contract comparison with field matching
+        if (invoiceData.contract_id) {
+          try {
+            const comparisonResponse = await fetch(`/api/v1/contracts/invoices/${id}/comparison`, {
+              headers: {
+                'Authorization': `Bearer ${token}`
+              }
+            });
+            
+            if (comparisonResponse.ok) {
+              const comparisonData = await comparisonResponse.json();
+              
+              // Set contract match data
+              setContractMatch({
+                match_score: comparisonData.match_score * 100, // Convert 0.67 to 67%
+                matched_fields: [],
+                discrepancies: comparisonData.discrepancies || []
+              });
+              
+              // Set field matches if available
+              if (comparisonData.field_matches) {
+                setFieldMatches(comparisonData.field_matches);
+              }
+            }
+          } catch (compErr) {
+            console.error('Failed to fetch comparison data:', compErr);
+            // Fallback to basic match data from invoice
+            if (invoiceData.match_score !== undefined) {
+              setContractMatch({
+                match_score: invoiceData.match_score * 100,
+                matched_fields: [],
+                discrepancies: invoiceData.discrepancies || []
+              });
+            }
+          }
 
           // Fetch contract details to get PDF
           const contractResponse = await fetch(`/api/v1/contracts/${invoiceData.contract_id}`, {
@@ -409,79 +439,72 @@ export const ComplianceReviewScreen: React.FC<ComplianceReviewScreenProps> = ({
 
             {contractMatch ? (
               <div className="space-y-4">
-                {/* Match Score Card */}
-                <div className={`p-4 border-2 rounded-lg ${getMatchScoreColor(contractMatch.match_score)}`}>
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold">Match Score</span>
-                    <span className="text-2xl font-bold flex items-center gap-2">
-                      {getMatchScoreIcon(contractMatch.match_score)}
-                      {contractMatch.match_score}%
-                    </span>
-                  </div>
-                </div>
+                {/* Field Matching Table - New Enhanced View */}
+                {fieldMatches && fieldMatches.length > 0 ? (
+                  <FieldMatchingTable
+                    fieldMatches={fieldMatches}
+                    overallScore={contractMatch.match_score}
+                  />
+                ) : (
+                  <>
+                    {/* Fallback to old view if no field matches available */}
+                    <div className={`p-4 border-2 rounded-lg ${getMatchScoreColor(contractMatch.match_score)}`}>
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">Match Score</span>
+                        <span className="text-2xl font-bold flex items-center gap-2">
+                          {getMatchScoreIcon(contractMatch.match_score)}
+                          {contractMatch.match_score}%
+                        </span>
+                      </div>
+                    </div>
 
-                {/* Matched Items */}
-                {contractMatch.matched_fields && contractMatch.matched_fields.length > 0 && (
-                  <div className="bg-white p-4 rounded-lg border">
-                    <h3 className="font-semibold text-green-700 mb-3 flex items-center gap-2">
-                      <span>✅</span> Matched Items
-                    </h3>
-                    <ul className="space-y-2">
-                      {contractMatch.matched_fields.map((field, index) => (
-                        <li key={index} className="text-sm text-gray-700 flex items-center gap-2">
-                          <span className="text-green-600">•</span>
-                          {field}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Discrepancies */}
-                {contractMatch.discrepancies && contractMatch.discrepancies.length > 0 ? (
-                  <div className="bg-white p-4 rounded-lg border">
-                    <h3 className="font-semibold text-red-700 mb-3 flex items-center gap-2">
-                      <span>⚠️</span> Discrepancies ({contractMatch.discrepancies.length})
-                    </h3>
-                    <div className="space-y-3">
-                      {contractMatch.discrepancies.map((disc, index) => (
-                        <div
-                          key={index}
-                          className={`p-3 border-2 rounded-lg ${getSeverityColor(disc.severity)}`}
-                        >
-                          <div className="flex items-start justify-between mb-2">
-                            <span className="font-semibold text-sm uppercase">{disc.severity}</span>
-                            <span className="text-xs bg-white px-2 py-1 rounded">
-                              {disc.field}
-                            </span>
-                          </div>
-                          <p className="text-sm mb-2">{disc.message}</p>
-                          {(disc.contract_value || disc.invoice_value) && (
-                            <div className="text-xs space-y-1 mt-2 pt-2 border-t border-current/20">
-                              {disc.contract_value && (
-                                <div>
-                                  <span className="font-medium">Contract: </span>
-                                  {disc.contract_value}
-                                </div>
-                              )}
-                              {disc.invoice_value && (
-                                <div>
-                                  <span className="font-medium">Invoice: </span>
-                                  {disc.invoice_value}
+                    {/* Discrepancies */}
+                    {contractMatch.discrepancies && contractMatch.discrepancies.length > 0 ? (
+                      <div className="bg-white p-4 rounded-lg border">
+                        <h3 className="font-semibold text-red-700 mb-3 flex items-center gap-2">
+                          <span>⚠️</span> Discrepancies ({contractMatch.discrepancies.length})
+                        </h3>
+                        <div className="space-y-3">
+                          {contractMatch.discrepancies.map((disc, index) => (
+                            <div
+                              key={index}
+                              className={`p-3 border-2 rounded-lg ${getSeverityColor(disc.severity)}`}
+                            >
+                              <div className="flex items-start justify-between mb-2">
+                                <span className="font-semibold text-sm uppercase">{disc.severity}</span>
+                                <span className="text-xs bg-white px-2 py-1 rounded">
+                                  {disc.field}
+                                </span>
+                              </div>
+                              <p className="text-sm mb-2">{disc.message}</p>
+                              {(disc.contract_value || disc.invoice_value) && (
+                                <div className="text-xs space-y-1 mt-2 pt-2 border-t border-current/20">
+                                  {disc.contract_value && (
+                                    <div>
+                                      <span className="font-medium">Contract: </span>
+                                      {disc.contract_value}
+                                    </div>
+                                  )}
+                                  {disc.invoice_value && (
+                                    <div>
+                                      <span className="font-medium">Invoice: </span>
+                                      {disc.invoice_value}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
-                          )}
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-green-50 p-4 rounded-lg border border-green-200">
-                    <p className="text-green-700 text-center">
-                      ✓ No discrepancies found - all fields match contract
-                    </p>
-                  </div>
+                      </div>
+                    ) : (
+                      <div className="bg-green-50 p-4 rounded-lg border border-green-200">
+                        <p className="text-green-700 text-center">
+                          ✓ No discrepancies found - all fields match contract
+                        </p>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             ) : (

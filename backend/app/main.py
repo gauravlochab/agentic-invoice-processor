@@ -2,8 +2,11 @@
 FastAPI application entry point.
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import uuid
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+import structlog
 
 from app.core.config import settings
 from app.core.logging import setup_logging, get_logger
@@ -34,6 +37,33 @@ app = FastAPI(
     description="Agentic Invoice Processing System with Human-in-the-Loop Review",
     lifespan=lifespan
 )
+
+# Request ID Middleware for tracing
+class RequestIDMiddleware(BaseHTTPMiddleware):
+    """
+    Middleware to add unique request ID to each request.
+    The request ID is bound to the logging context for tracing.
+    """
+    async def dispatch(self, request: Request, call_next):
+        # Generate or extract request ID
+        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4())[:8])
+        
+        # Bind to logging context for all subsequent logs
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+        
+        # Process request
+        response = await call_next(request)
+        
+        # Add request ID to response headers
+        response.headers["X-Request-ID"] = request_id
+        
+        # Clear context after request
+        structlog.contextvars.clear_contextvars()
+        
+        return response
+
+# Add request ID middleware first (before CORS)
+app.add_middleware(RequestIDMiddleware)
 
 # Configure CORS
 app.add_middleware(

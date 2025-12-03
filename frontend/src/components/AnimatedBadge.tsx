@@ -51,13 +51,15 @@ export const AnimatedBadge: React.FC<AnimatedBadgeProps> = ({
   );
 };
 
-// Format status text: Remove underscores and convert to uppercase
+// Format status text: Remove underscores and convert to title case
 const formatStatus = (status: string): string => {
-  if (!status) return 'UNKNOWN'
+  if (!status) return 'Unknown'
   
   return status
     .replace(/_/g, ' ')  // Replace underscores with spaces
-    .toUpperCase()        // Convert everything to uppercase
+    .split(' ')           // Split into words
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()) // Title case each word
+    .join(' ')            // Join back together
 }
 
 // Predefined status badges for common invoice statuses
@@ -71,10 +73,10 @@ export const StatusBadge: React.FC<{ status: string; className?: string }> = ({
     EXTRACTED: { variant: 'info' },
     PENDING_ACCURACY: { variant: 'warning', pulse: true },
     PENDING_COMPLIANCE: { variant: 'warning', pulse: true },
-    PENDING_SENIOR_REVIEW: { variant: 'error', pulse: true },
+    PENDING_SENIOR_REVIEW: { variant: 'warning', pulse: true },
     APPROVED: { variant: 'success' },
     REJECTED: { variant: 'error' },
-    ESCALATED: { variant: 'error' }, // Legacy - migrated to PENDING_SENIOR_REVIEW
+    ESCALATED: { variant: 'warning' }, // Legacy - migrated to PENDING_SENIOR_REVIEW
     pending: { variant: 'pending', pulse: true },
   };
 

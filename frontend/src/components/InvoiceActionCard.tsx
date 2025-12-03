@@ -94,71 +94,57 @@ export const InvoiceActionCard: React.FC<InvoiceActionCardProps> = ({
       <div className="absolute -inset-0.5 bg-gradient-to-r from-yellow-400 via-yellow-500 to-yellow-600 rounded-xl opacity-30 group-hover:opacity-50 blur transition duration-300"></div>
       
       <div className="relative bg-white/90 backdrop-blur-sm border border-gray-200 rounded-xl p-4 shadow-lg hover:shadow-xl transition-all duration-300">
-        {/* Header with invoice icon and status */}
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 bg-gradient-to-br from-yellow-400 to-yellow-600 rounded-lg flex items-center justify-center text-white text-xl shadow-md">
-              📄
-            </div>
-            <div>
-              <h3 className="font-bold text-gray-900">
-                Invoice #{invoice.invoice_number}
-              </h3>
-              <p className="text-xs text-gray-500">ID: {invoice.id.slice(0, 8)}...</p>
-            </div>
+        {/* Horizontal layout for wider, rectangular appearance */}
+        <div className="flex items-center gap-4">
+          {/* Left: Icon */}
+          <div className="w-14 h-14 bg-gradient-to-br from-yellow-400 to-yellow-600 rounded-xl flex items-center justify-center text-white text-2xl shadow-md flex-shrink-0">
+            📄
           </div>
-          <StatusBadge status={invoice.status} />
-        </div>
-
-        {/* Divider with gradient */}
-        <div className="h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent mb-3"></div>
-
-        {/* Invoice Details */}
-        <div className="space-y-2 mb-4">
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Vendor:</span>
-            <span className="font-semibold text-gray-900 truncate ml-2 max-w-[200px]" title={invoice.vendor_name}>
-              {invoice.vendor_name}
-            </span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Amount:</span>
-            <span className="font-bold text-lg text-gray-900">
+          
+          {/* Middle: Invoice Info */}
+          <div className="flex-1 min-w-0 py-1">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="font-bold text-lg text-gray-900">#{invoice.invoice_number}</span>
+              <span className="text-sm text-gray-400">•</span>
+              <span className="text-sm text-gray-600 font-medium truncate">{invoice.vendor_name}</span>
+            </div>
+            <div className="font-bold text-xl text-gray-900 mb-1.5">
               {invoice.currency} {invoice.total.toLocaleString()}
-            </span>
+            </div>
+            {/* Status Badge */}
+            <div className="inline-block">
+              <StatusBadge status={invoice.status} />
+            </div>
           </div>
-        </div>
 
-        {/* Action Buttons */}
-        {showActions && (
-          <div className="flex gap-2">
-            <button
-              onClick={handleReviewDetails}
-              className="flex-1 px-4 py-2.5 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
-            >
-              {getReviewButtonText()}
-            </button>
-            
-            {canApprove && onApprove && (
+          {/* Right: Action Buttons */}
+          {showActions && (
+            <div className="flex gap-2 flex-shrink-0">
               <button
-                onClick={handleApprove}
-                className="flex-1 px-4 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+                onClick={handleReviewDetails}
+                className="px-4 py-2.5 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-lg hover:from-blue-600 hover:to-blue-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5 whitespace-nowrap"
               >
-                ✓ Approve
+                {getReviewButtonText()}
               </button>
-            )}
-            
-            <button
-              onClick={handleViewDetails}
-              className="px-4 py-2.5 bg-gradient-to-r from-gray-500 to-gray-600 text-white rounded-lg hover:from-gray-600 hover:to-gray-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
-            >
-              →
-            </button>
-          </div>
-        )}
-
-        {/* Decorative corner accent */}
-        <div className="absolute top-0 right-0 w-20 h-20 bg-gradient-to-br from-yellow-400/20 to-transparent rounded-xl transform rotate-45 translate-x-10 -translate-y-10 pointer-events-none"></div>
+              
+              {canApprove && onApprove && (
+                <button
+                  onClick={handleApprove}
+                  className="px-4 py-2.5 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-lg hover:from-green-600 hover:to-green-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+                >
+                  ✓ Approve
+                </button>
+              )}
+              
+              <button
+                onClick={handleViewDetails}
+                className="px-3 py-2.5 bg-gradient-to-r from-gray-500 to-gray-600 text-white rounded-lg hover:from-gray-600 hover:to-gray-700 transition-all duration-200 font-medium text-sm shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+              >
+                →
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
