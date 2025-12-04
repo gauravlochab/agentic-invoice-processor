@@ -52,6 +52,27 @@ class Settings(BaseSettings):
     # Thresholds
     senior_approval_threshold: float = 10000.0  # Amount requiring senior approval
     
+    # Gmail IMAP Settings
+    gmail_email: Optional[str] = None
+    gmail_app_password: Optional[str] = None
+    gmail_imap_host: str = "imap.gmail.com"
+    gmail_imap_port: int = 993
+    gmail_processed_label: str = "Processed-Invoices"
+    
+    # Outlook IMAP Settings (prepared for future)
+    outlook_email: Optional[str] = None
+    outlook_app_password: Optional[str] = None
+    outlook_imap_host: str = "outlook.office365.com"
+    outlook_imap_port: int = 993
+    outlook_processed_folder: str = "Processed"
+    
+    # Email Polling Settings
+    email_poll_interval_seconds: int = 60  # Check every minute
+    email_subject_filter: str = "invoice"  # Filter keyword (case-insensitive)
+    email_enabled_providers: str = "gmail"  # Comma-separated: "gmail,outlook"
+    email_polling_enabled: bool = True
+    email_max_fetch_per_cycle: int = 50  # Max emails to fetch per poll cycle
+    
     class Config:
         env_file = ".env"
         case_sensitive = False

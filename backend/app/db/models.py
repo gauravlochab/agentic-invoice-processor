@@ -2,7 +2,7 @@
 SQLAlchemy ORM models.
 TODO(ai): Implement all tables as per DDL in playbook (Phase 0).
 """
-from sqlalchemy import Column, String, Text, DateTime, Numeric, Date, ForeignKey, CheckConstraint
+from sqlalchemy import Column, String, Text, DateTime, Numeric, Date, ForeignKey, CheckConstraint, Integer
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -198,3 +198,30 @@ class ChatMessage(Base):
     
     # Relationships
     session = relationship("ChatSession", back_populates="messages")
+
+
+class EmailIngestionLog(Base):
+    """
+    Track processed emails for audit and deduplication.
+    Records email metadata and processing status for each email ingested.
+    """
+    __tablename__ = "email_ingestion_logs"
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    message_id = Column(Text, unique=True, nullable=False)  # Provider's unique message ID
+    provider = Column(Text, CheckConstraint("provider IN ('gmail', 'outlook')"), nullable=False)
+    sender = Column(Text)
+    subject = Column(Text)
+    received_date = Column(DateTime)
+    attachment_count = Column(Integer, default=0)
+    processed_count = Column(Integer, default=0)
+    status = Column(
+        Text, 
+        CheckConstraint("status IN ('pending', 'processing', 'completed', 'failed', 'skipped')"),
+        nullable=False,
+        default='pending'
+    )
+    error_message = Column(Text)
+    document_ids = Column(JSONB)  # Array of created document UUIDs
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

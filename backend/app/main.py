@@ -12,8 +12,9 @@ from app.core.config import settings
 from app.core.logging import setup_logging, get_logger
 # ✅ FIXED: Chat agent now uses custom LangGraph implementation (no broken imports)
 # See upgrades/CUSTOM_CHAT_AGENT_SOLUTION.md for details
-from app.api.v1.routers import health, invoices, queue, contracts, analytics, auth, chat
+from app.api.v1.routers import health, invoices, queue, contracts, analytics, auth, chat, email_sync
 from app.services.metrics.prometheus import get_metrics, get_metrics_content_type
+from app.services.ingestion.background_worker import get_email_worker
 
 logger = get_logger(__name__)
 
@@ -26,9 +27,30 @@ async def lifespan(app: FastAPI):
     # Startup
     setup_logging(debug=settings.debug)
     logger.info("starting_application", service="invoice-agent-api", version="0.1.0")
+    
+    # Start email polling worker
+    email_worker = get_email_worker()
+    if settings.email_polling_enabled:
+        try:
+            email_worker.start()
+            logger.info("email_worker_started", interval=settings.email_poll_interval_seconds)
+        except Exception as e:
+            logger.error("email_worker_start_failed", error=str(e))
+    else:
+        logger.info("email_polling_disabled")
+    
     yield
+    
     # Shutdown
     logger.info("shutting_down_application")
+    
+    # Stop email polling worker
+    if email_worker.is_running:
+        try:
+            email_worker.stop()
+            logger.info("email_worker_stopped")
+        except Exception as e:
+            logger.error("email_worker_stop_failed", error=str(e))
 
 
 app = FastAPI(
@@ -83,6 +105,8 @@ app.include_router(contracts.router, prefix="/api/v1/contracts", tags=["contract
 app.include_router(analytics.router, prefix="/api/v1/analytics", tags=["analytics"])
 # ✅ FIXED: Chat router re-enabled with custom agent implementation
 app.include_router(chat.router, prefix="/api/v1/chat", tags=["chat"])
+# Email sync router for email ingestion monitoring and control
+app.include_router(email_sync.router, prefix="/api/v1/email", tags=["email"])
 
 # Root health check (for backward compatibility)
 @app.get("/health")

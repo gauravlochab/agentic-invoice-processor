@@ -4,7 +4,7 @@
  */
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { invoicesApi, queueApi } from '../lib/api'
+import { invoicesApi, queueApi, emailSyncApi, EmailSyncStatus } from '../lib/api'
 import { getCurrentUser } from '../lib/auth'
 import Navigation from '../components/Navigation'
 import UploadDialog from '../components/UploadDialog'
@@ -26,18 +26,52 @@ export default function Inbox() {
     searchVendor: ''
   })
   
+  // Email sync state
+  const [emailSyncStatus, setEmailSyncStatus] = useState<EmailSyncStatus[]>([])
+  const [syncLoading, setSyncLoading] = useState(false)
+  const [showSyncPanel, setShowSyncPanel] = useState(false)
+  
   const navigate = useNavigate()
   const user = getCurrentUser()
 
-  // Fetch vendors for filter
+  // Fetch vendors for filter and email sync status
   useEffect(() => {
     fetchVendors()
+    fetchEmailSyncStatus()
+    // Refresh sync status every 30 seconds
+    const interval = setInterval(fetchEmailSyncStatus, 30000)
+    return () => clearInterval(interval)
   }, [])
 
   // Fetch invoices when filters change
   useEffect(() => {
     fetchInvoices()
   }, [filters])
+
+  const fetchEmailSyncStatus = async () => {
+    try {
+      const status = await emailSyncApi.getStatus()
+      setEmailSyncStatus(status)
+    } catch (err: any) {
+      console.error('Failed to fetch email sync status:', err)
+    }
+  }
+
+  const handleManualSync = async () => {
+    try {
+      setSyncLoading(true)
+      const result = await emailSyncApi.triggerSync()
+      if (result.success) {
+        // Refresh invoices and sync status after successful sync
+        await fetchInvoices()
+        await fetchEmailSyncStatus()
+      }
+    } catch (err: any) {
+      console.error('Manual sync failed:', err)
+    } finally {
+      setSyncLoading(false)
+    }
+  }
 
   const fetchVendors = async () => {
     try {
@@ -108,7 +142,15 @@ export default function Inbox() {
     }
     
     const symbol = currencySymbols[currency] || currency
-    const formatted = amount.toLocaleString('en-IN')
+    
+    // Use appropriate locale for currency formatting
+    // USD, EUR, GBP use Western format (1,000,000.00)
+    // INR uses Indian format (10,00,000.00 - lakhs/crores)
+    const locale = currency === 'INR' ? 'en-IN' : 'en-US'
+    const formatted = amount.toLocaleString(locale, { 
+      minimumFractionDigits: currency === 'JPY' ? 0 : 2,
+      maximumFractionDigits: currency === 'JPY' ? 0 : 2
+    })
     
     return `${symbol}${formatted}`
   }
@@ -152,7 +194,7 @@ export default function Inbox() {
 
       <main className="w-full px-8 py-8">
         {/* Action Buttons */}
-        <div className="mb-6 flex gap-4">
+        <div className="mb-6 flex gap-4 items-center">
           <button
             onClick={handleGetNext}
             className="btn-primary"
@@ -166,6 +208,50 @@ export default function Inbox() {
           >
             <span className="text-xl mr-2">📤</span> Upload Invoice
           </button>
+          
+          {/* Email Sync Button & Status */}
+          <div className="ml-auto flex items-center gap-3">
+            {emailSyncStatus.length > 0 && (
+              <div className="flex items-center gap-2 text-sm">
+                {emailSyncStatus.map(status => (
+                  <div 
+                    key={status.provider}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full ${
+                      status.is_running 
+                        ? 'bg-success-100 text-success-700' 
+                        : status.error_message 
+                          ? 'bg-error-100 text-error-700'
+                          : 'bg-neutral-100 text-neutral-600'
+                    }`}
+                    title={status.error_message || `Last sync: ${status.last_sync_time ? new Date(status.last_sync_time).toLocaleString() : 'Never'}`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${
+                      status.is_running ? 'bg-success-500 animate-pulse' : 
+                      status.error_message ? 'bg-error-500' : 'bg-neutral-400'
+                    }`} />
+                    <span className="font-medium capitalize">{status.provider}</span>
+                    {status.is_running && (
+                      <span className="text-xs">({status.emails_processed_today} today)</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            <button
+              onClick={handleManualSync}
+              disabled={syncLoading}
+              className="btn-ghost flex items-center gap-2"
+              title="Manually trigger email sync"
+            >
+              {syncLoading ? (
+                <span className="inline-block animate-spin h-4 w-4 border-2 border-primary-500 border-t-transparent rounded-full" />
+              ) : (
+                <span className="text-xl">📧</span>
+              )}
+              <span>{syncLoading ? 'Syncing...' : 'Sync Email'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Premium Stats Cards */}

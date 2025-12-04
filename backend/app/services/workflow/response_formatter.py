@@ -7,6 +7,88 @@ to support minimalist chat UX while maintaining clarity.
 from typing import List, Dict, Any
 from app.services.workflow.invoice_analyzer import QualityCheck, ContractMatch, IssueSeverity
 
+# USD to INR conversion rate (approximate)
+USD_TO_INR_RATE = 83.0
+
+
+def format_inr_amount(amount: float) -> str:
+    """
+    Format amount in Indian Rupees with proper comma formatting (lakhs/crores).
+    
+    Indian format: 1,00,000 (one lakh) instead of 100,000
+    
+    Args:
+        amount: Amount in INR
+        
+    Returns:
+        Formatted string with ₹ symbol and Indian comma formatting
+    """
+    if amount < 1000:
+        return f"₹{amount:,.2f}"
+    
+    # Convert to string with 2 decimal places
+    amount_str = f"{amount:.2f}"
+    integer_part, decimal_part = amount_str.split('.')
+    
+    # Apply Indian number formatting (last 3 digits, then groups of 2)
+    integer_part = integer_part.replace(',', '')  # Remove any existing commas
+    
+    if len(integer_part) <= 3:
+        formatted = integer_part
+    else:
+        # First group of 3 from right
+        last_three = integer_part[-3:]
+        remaining = integer_part[:-3]
+        
+        # Group remaining by 2s
+        groups = []
+        while remaining:
+            if len(remaining) <= 2:
+                groups.insert(0, remaining)
+                remaining = ''
+            else:
+                groups.insert(0, remaining[-2:])
+                remaining = remaining[:-2]
+        
+        formatted = ','.join(groups) + ',' + last_three if groups else last_three
+    
+    return f"₹{formatted}.{decimal_part}"
+
+
+def convert_to_inr(amount: float, currency: str) -> float:
+    """
+    Convert amount to INR from various currencies.
+    
+    Args:
+        amount: Amount in original currency
+        currency: Currency code (USD, INR, etc.)
+        
+    Returns:
+        Amount in INR
+    """
+    if currency and currency.upper() == 'USD':
+        return amount * USD_TO_INR_RATE
+    return amount
+
+
+def format_amount_with_currency(amount: float, currency: str) -> str:
+    """
+    Format amount with proper currency symbol and formatting.
+    
+    Args:
+        amount: Amount
+        currency: Currency code (USD, INR, etc.)
+        
+    Returns:
+        Formatted string with proper symbol and formatting
+    """
+    if currency and currency.upper() == 'USD':
+        # US format with commas every 3 digits
+        return f"${amount:,.2f}"
+    else:
+        # Indian format
+        return format_inr_amount(amount)
+
 
 def get_status_emoji(severity: str, has_issues: bool = False) -> str:
     """
@@ -65,7 +147,8 @@ def format_minimalist_response(
     # Line 2: Amount + context-aware issue summary
     amount = invoice.get('total', 0)
     currency = invoice.get('currency', 'INR')
-    line2 = f"**₹{float(amount):,.2f}**"
+    amount_str = format_amount_with_currency(float(amount), currency)
+    line2 = f"**{amount_str}**"
     
     if analysis["issue_count"] > 0:
         if stage == "accuracy":
@@ -93,6 +176,8 @@ def format_minimalist_response(
 def format_list_response(invoices: List[Dict[str, Any]], status_filter: str = "all") -> str:
     """
     Format invoice list with proper markdown for better readability.
+    Shows top 3 invoices by amount with full details, and summary for the rest.
+    IMPORTANT: Always includes invoice numbers (e.g., INV-001) for conversational context.
     
     Args:
         invoices: List of invoice dicts
@@ -104,43 +189,78 @@ def format_list_response(invoices: List[Dict[str, Any]], status_filter: str = "a
     if not invoices:
         return f"No invoices found{' with status ' + status_filter.upper() if status_filter != 'all' else ''}."
     
-    # Calculate total amount
-    total_amount = sum(float(inv.get('total', 0)) for inv in invoices)
+    # Calculate total amount in INR (convert USD to INR)
+    total_amount_inr = sum(
+        convert_to_inr(float(inv.get('total', 0)), inv.get('currency', 'INR'))
+        for inv in invoices
+    )
     
-    # Header: Count and total with bold
-    header = f"**Found {len(invoices)} invoice{'s' if len(invoices) != 1 else ''}** • Total: ₹{total_amount:,.2f}"
+    # Header: Count and total with bold (always in INR)
+    header = f"**Found {len(invoices)} invoice{'s' if len(invoices) != 1 else ''}** • Total: {format_inr_amount(total_amount_inr)}"
     
-    # Top 3 invoices with proper formatting
-    top_3 = sorted(invoices, key=lambda x: float(x.get('total', 0)), reverse=True)[:3]
+    # Sort invoices by amount in INR (highest first)
+    sorted_invoices = sorted(
+        invoices, 
+        key=lambda x: convert_to_inr(float(x.get('total', 0)), x.get('currency', 'INR')), 
+        reverse=True
+    )
     
     # Check if we have mixed statuses
     statuses = set(inv.get('status', '') for inv in invoices)
     show_status = len(statuses) > 1 and status_filter.lower() in ["all", "review", "pending"]
     
-    # Format each invoice on its own line with bullet points
+    # Show TOP 3 invoices with full details
+    top_3 = sorted_invoices[:3]
+    remaining = sorted_invoices[3:]
+    
     invoice_lines = []
     for inv in top_3:
+        invoice_number = inv.get('invoice_number', 'Unknown')
         vendor = inv.get('vendor_name', 'Unknown')
-        amount = f"₹{float(inv.get('total', 0)):,.0f}"
+        amount = float(inv.get('total', 0))
+        currency = inv.get('currency', 'INR')
+        amount_str = format_amount_with_currency(amount, currency)
         
         if show_status:
-            status = inv.get('status', '').replace('PENDING_', '')
-            invoice_lines.append(f"• **{vendor}** - {amount} `[{status}]`")
+            status = inv.get('status', '').replace('PENDING_', '').replace('_', ' ')
+            invoice_lines.append(f"• **#{invoice_number}** | {vendor} - {amount_str} `{status}`")
         else:
-            invoice_lines.append(f"• **{vendor}** - {amount}")
+            invoice_lines.append(f"• **#{invoice_number}** | {vendor} - {amount_str}")
     
-    # Join with line breaks for better readability
+    # Join top 3 with single line breaks
     invoice_list = "\n".join(invoice_lines)
     
-    # Contextual call-to-action based on invoice status
-    if status_filter.lower() in ["review", "pending", "PENDING_ACCURACY"]:
-        action = "\n\n💡 Ready to review? Say 'start review' or click an invoice above"
-    elif status_filter.lower() == "PENDING_COMPLIANCE":
-        action = "\n\n💡 Ready for compliance check? Say 'review compliance'"
-    elif status_filter.lower() == "all":
-        action = "\n\n💡 Want to take action? Click an invoice to see details"
+    # Add summary for remaining invoices (just invoice numbers)
+    if remaining:
+        remaining_count = len(remaining)
+        remaining_total_inr = sum(
+            convert_to_inr(float(inv.get('total', 0)), inv.get('currency', 'INR'))
+            for inv in remaining
+        )
+        remaining_numbers = [f"#{inv.get('invoice_number', 'Unknown')}" for inv in remaining]
+        
+        # Show remaining invoice numbers in a compact format
+        remaining_summary = f"\n\n**+ {remaining_count} more** ({format_inr_amount(remaining_total_inr)}): {', '.join(remaining_numbers)}"
+        invoice_list += remaining_summary
+    
+    # Contextual call-to-action based on invoice status and count
+    if len(invoices) == 1:
+        inv_num = invoices[0].get('invoice_number', 'this invoice')
+        if status_filter.lower() in ["review", "pending", "pending_accuracy"]:
+            action = f"\n\n💡 Ready to review? Say 'start review' to begin reviewing #{inv_num}"
+        elif status_filter.lower() == "pending_compliance":
+            action = f"\n\n💡 Ready for compliance check? Say 'start compliance review' for #{inv_num}"
+        else:
+            action = f"\n\n💡 Say 'start review' to review #{inv_num}"
     else:
-        action = "\n\n💡 Click an invoice above to see details"
+        if status_filter.lower() in ["review", "pending", "pending_accuracy"]:
+            action = "\n\n💡 Ready to review? Say 'start review' to begin with the first invoice, or specify an invoice number"
+        elif status_filter.lower() == "pending_compliance":
+            action = "\n\n💡 Ready for compliance check? Say 'start compliance review'"
+        elif status_filter.lower() == "all":
+            action = "\n\n💡 Want to take action? Specify an invoice number like 'review INV-001'"
+        else:
+            action = "\n\n💡 Specify an invoice number to see details"
     
     # Combine with proper spacing
     return f"{header}\n\n{invoice_list}{action}"
@@ -164,8 +284,10 @@ def format_info_response(invoice: Dict[str, Any], has_discrepancies: bool = Fals
     
     # Line 2: Amount + status
     amount = invoice.get('total', 0)
+    currency = invoice.get('currency', 'INR')
     status = invoice.get('status', 'UNKNOWN')
-    line2 = f"**₹{float(amount):,.2f}** • {status.replace('_', ' ').title()}"
+    amount_str = format_amount_with_currency(float(amount), currency)
+    line2 = f"**{amount_str}** • {status.replace('_', ' ').title()}"
     
     # Line 3: Action or info
     if has_discrepancies:
@@ -324,10 +446,12 @@ def format_compliance_response(
     
     # Line 2: Amount + match score/discrepancies
     amount = invoice.get('total', 0)
+    currency = invoice.get('currency', 'INR')
+    amount_str = format_amount_with_currency(float(amount), currency)
     if compliance["discrepancy_count"] > 0:
-        line2 = f"**₹{float(amount):,.2f}** • {compliance['discrepancy_count']} discrepanc{'ies' if compliance['discrepancy_count'] > 1 else 'y'}"
+        line2 = f"**{amount_str}** • {compliance['discrepancy_count']} discrepanc{'ies' if compliance['discrepancy_count'] > 1 else 'y'}"
     else:
-        line2 = f"**₹{float(amount):,.2f}** • {match_pct:.0f}% contract match"
+        line2 = f"**{amount_str}** • {match_pct:.0f}% contract match"
     
     # Line 3: Action suggestion
     if compliance["high_priority_count"] > 0:

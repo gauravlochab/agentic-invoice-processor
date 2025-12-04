@@ -280,8 +280,13 @@ IMPORTANT: Vendors can be either COMPANIES or INDIVIDUAL PEOPLE. Match them acco
 For PEOPLE, consider:
 - Personal titles: Mr., Mrs., Ms., Dr., Prof., etc. should be IGNORED
 - First name and last name matches are what matters
+- A SINGLE NAME (first name only) should MATCH a full name if that single name matches the first name
+- Case differences should be IGNORED (uppercase/lowercase are the same)
 - Example: "Gaurav" = "Mr. Gaurav" (MATCH!)
 - Example: "John Smith" = "Dr. John Smith" (MATCH!)
+- Example: "KARAN" = "Mr. Karan Singh" (MATCH! - "KARAN" matches first name "Karan")
+- Example: "karan" = "Karan Singh" (MATCH! - same person, just first name)
+- Example: "JOHN" = "John Doe" (MATCH! - first name matches)
 
 For COMPANIES, consider:
 - Common abbreviations (Ltd, Pvt Ltd, Private Limited, Corp, Inc, LLC, AG, SA, GmbH, etc.)
@@ -289,6 +294,9 @@ For COMPANIES, consider:
 - Punctuation differences  
 - Minor spelling variations
 - Example: "Microsoft India" = "Microsoft India Pvt Ltd" (MATCH!)
+
+IMPORTANT RULE: When one name is just a first name (single word) and the other is a full name,
+if the first name matches, they should be considered the SAME person with confidence 0.85.
 
 Return ONLY a JSON object:
 {{

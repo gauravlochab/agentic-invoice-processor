@@ -5,6 +5,38 @@ from typing import Dict, List, Optional
 import io
 import re
 
+# Suppress pdfminer debug output BEFORE importing pdfplumber
+def _suppress_pdfminer_debug():
+    """Suppress pdfminer's verbose debug print statements."""
+    try:
+        import pdfminer.settings
+        pdfminer.settings.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.psparser
+        pdfminer.psparser.STRICT = False
+        # Disable debug attribute that controls print() statements
+        if hasattr(pdfminer.psparser, 'PSStackParser'):
+            pdfminer.psparser.PSStackParser.debug = 0
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.pdfinterp
+        pdfminer.pdfinterp.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.pdfparser
+        pdfminer.pdfparser.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+
+_suppress_pdfminer_debug()
+
 try:
     import pdfplumber
     import fitz  # PyMuPDF

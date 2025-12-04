@@ -71,6 +71,7 @@ def _configure_module_log_levels(debug: bool) -> None:
     - SQLAlchemy: WARNING (errors + slow queries only)
     - LangChain/OpenAI: ERROR (silence verbose output)
     - HTTP clients: WARNING (important events only)
+    - PDF libraries: ERROR (suppress verbose parsing output)
     """
     # Third-party library log levels
     noisy_loggers = {
@@ -86,10 +87,57 @@ def _configure_module_log_levels(debug: bool) -> None:
         "httpx": logging.WARNING,
         "httpcore": logging.WARNING,
         "urllib3": logging.WARNING,
+        # PDF parsing libraries - suppress verbose debug output
+        "pdfminer": logging.ERROR,
+        "pdfminer.pdfparser": logging.ERROR,
+        "pdfminer.pdfdocument": logging.ERROR,
+        "pdfminer.pdfpage": logging.ERROR,
+        "pdfminer.pdfinterp": logging.ERROR,
+        "pdfminer.converter": logging.ERROR,
+        "pdfminer.cmapdb": logging.ERROR,
+        "pdfminer.psparser": logging.ERROR,
+        "pdfplumber": logging.ERROR,
     }
     
     for logger_name, level in noisy_loggers.items():
         logging.getLogger(logger_name).setLevel(level)
+    
+    # Disable pdfminer's debug mode which uses print() statements
+    _disable_pdfminer_debug()
+
+
+def _disable_pdfminer_debug() -> None:
+    """
+    Disable pdfminer's debug mode which outputs directly to stdout.
+    
+    pdfminer uses print() statements for debug output, not the logging module.
+    This disables the STRICT mode and debug settings.
+    """
+    try:
+        import pdfminer.settings
+        pdfminer.settings.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.pdfparser
+        pdfminer.pdfparser.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.psparser
+        # PSStackParser has a debug attribute that controls print statements
+        pdfminer.psparser.PSStackParser.debug = 0
+        pdfminer.psparser.STRICT = False
+    except (ImportError, AttributeError):
+        pass
+    
+    try:
+        import pdfminer.pdfinterp
+        pdfminer.pdfinterp.STRICT = False
+    except (ImportError, AttributeError):
+        pass
 
 
 def _add_log_icons(logger: Any, method_name: str, event_dict: dict) -> dict:

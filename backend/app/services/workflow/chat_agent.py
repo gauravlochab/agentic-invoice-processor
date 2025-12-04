@@ -81,7 +81,7 @@ def get_invoice_by_number_or_id(invoice_ref: str):
 # ===== TOOL DEFINITIONS =====
 
 @tool
-def find_invoice_by_reference(reference: str) -> str:
+def find_invoice_by_reference(reference: str, vendor_name: str = None) -> str:
     """
     Intelligently find an invoice by ANY reference format the user provides.
     
@@ -90,9 +90,11 @@ def find_invoice_by_reference(reference: str) -> str:
     - Partial numbers: "001", "002", "2"
     - Natural language: "invoice 2", "invoice two", "#2"
     - UUID: Full invoice ID
+    - Vendor name filtering: "invoice 001 from Gaurav"
     
     Args:
         reference: Any invoice reference from the user (number, partial number, natural text, etc.)
+        vendor_name: Optional vendor name to filter by (e.g., "Gaurav", "Peter", "KARAN")
     
     Returns:
         JSON string with invoice details or error message
@@ -106,6 +108,13 @@ def find_invoice_by_reference(reference: str) -> str:
         # Clean the reference
         ref_clean = reference.strip().upper()
         
+        # Extract vendor name from reference if embedded (e.g., "invoice 001 from Gaurav")
+        vendor_filter = vendor_name
+        if not vendor_filter:
+            vendor_match = re.search(r'(?:from|by|vendor)\s+(\w+)', reference, re.IGNORECASE)
+            if vendor_match:
+                vendor_filter = vendor_match.group(1)
+        
         # Extract just the number from various formats
         # "invoice 2", "invoice #2", "#2", "002", "2", etc.
         number_match = re.search(r'(\d+)', ref_clean)
@@ -113,34 +122,36 @@ def find_invoice_by_reference(reference: str) -> str:
         if number_match:
             num_str = number_match.group(1)
             
+            # Build base query with optional vendor filter
+            def apply_vendor_filter(query):
+                if vendor_filter:
+                    return query.filter(Invoice.vendor_name.ilike(f"%{vendor_filter}%"))
+                return query
+            
             # Try multiple formats to find the invoice
             # 1. Try exact match first
-            invoice = db.query(Invoice).filter(
-                Invoice.invoice_number == ref_clean
-            ).first()
+            query = apply_vendor_filter(db.query(Invoice).filter(Invoice.invoice_number == ref_clean))
+            invoice = query.first()
             
             # 2. Try INV-XXX format with zero padding
             if not invoice:
                 padded = f"INV-{num_str.zfill(3)}"
-                invoice = db.query(Invoice).filter(
-                    Invoice.invoice_number == padded
-                ).first()
+                query = apply_vendor_filter(db.query(Invoice).filter(Invoice.invoice_number == padded))
+                invoice = query.first()
             
             # 3. Try without padding
             if not invoice:
                 unpadded = f"INV-{num_str}"
-                invoice = db.query(Invoice).filter(
-                    Invoice.invoice_number == unpadded
-                ).first()
+                query = apply_vendor_filter(db.query(Invoice).filter(Invoice.invoice_number == unpadded))
+                invoice = query.first()
             
             # 4. Try partial match on invoice number
             if not invoice:
-                invoice = db.query(Invoice).filter(
-                    Invoice.invoice_number.contains(num_str)
-                ).first()
+                query = apply_vendor_filter(db.query(Invoice).filter(Invoice.invoice_number.contains(num_str)))
+                invoice = query.first()
             
-            # 5. Try as UUID
-            if not invoice:
+            # 5. Try as UUID (no vendor filter for UUID)
+            if not invoice and not vendor_filter:
                 try:
                     import uuid as uuid_module
                     invoice_id = uuid_module.UUID(reference)
@@ -174,7 +185,8 @@ def find_invoice_by_reference(reference: str) -> str:
                 return format_info_response(invoice_dict, has_discrepancies)
         
         db.close()
-        return f"Could not find an invoice matching '{reference}'. Please provide the invoice number (e.g., INV-001) or try listing invoices first."
+        vendor_msg = f" from vendor '{vendor_filter}'" if vendor_filter else ""
+        return f"Could not find an invoice matching '{reference}'{vendor_msg}. Please provide the invoice number (e.g., INV-001) or try listing invoices first."
         
     except Exception as e:
         logger.error("find_invoice_by_reference_failed", error=str(e), reference=reference)
@@ -449,17 +461,33 @@ def get_next_pending_invoice(status: str = "PENDING_ACCURACY") -> str:
 
 
 @tool
-def start_accuracy_review(invoice_number: str) -> str:
+def start_accuracy_review(invoice_number: str, vendor_name: str = None) -> str:
     """
     Start accuracy review for an invoice using its invoice number (e.g. INV-001) or ID.
     Returns minimalist invoice summary for chat display.
     Use this when user wants to review invoice accuracy or OCR extraction quality.
+    
+    Args:
+        invoice_number: Invoice number (e.g., INV-001) or ID
+        vendor_name: Optional vendor name to filter by (e.g., "Gaurav", "Peter") - useful when multiple invoices have same number
     """
     try:
-        invoice = get_invoice_by_number_or_id(invoice_number)
+        # Use vendor filter if provided
+        invoice = None
+        if vendor_name:
+            db = SessionLocal()
+            invoice = db.query(Invoice).filter(
+                Invoice.invoice_number == invoice_number,
+                Invoice.vendor_name.ilike(f"%{vendor_name}%")
+            ).first()
+            db.close()
         
         if not invoice:
-            return f"Invoice {invoice_number} not found."
+            invoice = get_invoice_by_number_or_id(invoice_number)
+        
+        if not invoice:
+            vendor_msg = f" from vendor '{vendor_name}'" if vendor_name else ""
+            return f"Invoice {invoice_number}{vendor_msg} not found."
         
         # Build invoice dict for analysis and formatting
         invoice_dict = {
@@ -483,17 +511,33 @@ def start_accuracy_review(invoice_number: str) -> str:
 
 
 @tool
-def start_compliance_review(invoice_number: str) -> str:
+def start_compliance_review(invoice_number: str, vendor_name: str = None) -> str:
     """
     Start compliance review for an invoice using its invoice number (e.g. INV-001) or ID.
     Returns minimalist contract matching summary for chat display.
     Use this when user wants to review contract compliance or matching.
+    
+    Args:
+        invoice_number: Invoice number (e.g., INV-001) or ID
+        vendor_name: Optional vendor name to filter by (e.g., "Gaurav", "Peter") - useful when multiple invoices have same number
     """
     try:
-        invoice = get_invoice_by_number_or_id(invoice_number)
+        # Use vendor filter if provided
+        invoice = None
+        if vendor_name:
+            db = SessionLocal()
+            invoice = db.query(Invoice).filter(
+                Invoice.invoice_number == invoice_number,
+                Invoice.vendor_name.ilike(f"%{vendor_name}%")
+            ).first()
+            db.close()
         
         if not invoice:
-            return f"Invoice {invoice_number} not found."
+            invoice = get_invoice_by_number_or_id(invoice_number)
+        
+        if not invoice:
+            vendor_msg = f" from vendor '{vendor_name}'" if vendor_name else ""
+            return f"Invoice {invoice_number}{vendor_msg} not found."
         
         # Build invoice dict for analysis and formatting
         invoice_dict = {
@@ -868,7 +912,28 @@ def call_model(state: ChatAgentState) -> Dict[str, Any]:
     """Call the LLM with tools bound."""
     from langchain_core.messages import SystemMessage
     
-    system_prompt = """You are a minimalist AI assistant for invoice processing. Tool outputs are ALREADY perfectly formatted - relay them exactly as-is.
+    # Extract recent invoice numbers from conversation for context
+    recent_invoice_numbers = []
+    for message in list(reversed(state["messages"]))[:10]:
+        content = ""
+        if hasattr(message, 'content'):
+            content = message.content
+        elif isinstance(message, dict):
+            content = message.get('content', '')
+        
+        # Find invoice numbers in message content (INV-XXX pattern)
+        import re
+        matches = re.findall(r"#?(INV-\d+)", str(content))
+        for match in matches:
+            if match not in recent_invoice_numbers:
+                recent_invoice_numbers.append(match)
+    
+    # Build context hint for the model
+    context_hint = ""
+    if recent_invoice_numbers:
+        context_hint = f"\n\n[CONVERSATION CONTEXT: Recently mentioned invoices: {', '.join(recent_invoice_numbers[:3])}. When user says 'this invoice', 'start review', 'yes', etc., use the FIRST invoice in this list: {recent_invoice_numbers[0]}]"
+    
+    system_prompt = f"""You are a minimalist AI assistant for invoice processing. Tool outputs are ALREADY perfectly formatted - relay them exactly as-is.
 
 AVAILABLE TOOLS:
 
@@ -887,14 +952,22 @@ Basic Invoice Operations:
 Advanced Search & Analytics:
 - search_invoices(filters_json): Search invoices with complex filters (vendor name, amount ranges, tax ranges, dates, status)
   IMPORTANT: filters_json must be a JSON STRING, not an object
-  Example: search_invoices(filters_json='{"vendor_name": "Acme", "min_amount": 50000, "max_amount": 100000}')
+  Example: search_invoices(filters_json='{{"vendor_name": "Acme", "min_amount": 50000, "max_amount": 100000}}')
 - get_invoice_details(invoice_number): Get complete raw invoice data (all fields including tax, dates, line items)
   Use when user asks about specific fields like "what's the GST?" or "show me line items"
 - calculate_invoice_metrics(metric_type, filters_json): Calculate analytics like totals, averages, counts by status/vendor
 
 Review Operations:
-- start_accuracy_review(invoice_number): Start accuracy review using invoice number like "INV-001"
-- start_compliance_review(invoice_number): Start compliance review using invoice number like "INV-001"
+- start_accuracy_review(invoice_number, vendor_name): Start accuracy review using invoice number like "INV-001"
+  * If user mentions vendor (e.g., "invoice 001 from Gaurav"), pass vendor_name="Gaurav" to disambiguate
+- start_compliance_review(invoice_number, vendor_name): Start compliance review using invoice number like "INV-001"
+  * If user mentions vendor (e.g., "invoice 001 from Gaurav"), pass vendor_name="Gaurav" to disambiguate
+
+VENDOR NAME DISAMBIGUATION - CRITICAL:
+When user mentions BOTH an invoice number AND a vendor name (e.g., "invoice 001 from Gaurav", "INV-001 by Peter"):
+→ Extract the vendor name and pass it as the vendor_name parameter
+→ This is CRITICAL when multiple invoices share the same number
+→ Example: "compliance review for invoice 001 from gaurav" → start_compliance_review(invoice_number="INV-001", vendor_name="Gaurav")
 
 Approval/Rejection/Escalation:
 - approve_invoice(invoice_number, comment): Approve invoice using invoice number like "INV-001"
@@ -928,28 +1001,35 @@ STATUS UNDERSTANDING:
 - "pending compliance" → Use list_invoices("PENDING_COMPLIANCE")
 - After approval, invoice moves: PENDING_ACCURACY → PENDING_COMPLIANCE → APPROVED
 
-CONVERSATIONAL CONTEXT:
-You must understand natural conversation flow and infer intent:
+CONVERSATIONAL CONTEXT - CRITICAL:
+You MUST understand natural conversation flow and use the RECENTLY SHOWN invoice when user refers to "this invoice" or wants to start review:{context_hint}
 
-- When showing invoice info and user indicates interest ("sure", "ok", "let's do it", "sounds good", "start review", etc.)
-  → Call start_accuracy_review with that invoice's NUMBER (like "INV-001")
+**CRITICAL CONTEXT RULES:**
+1. When user says "yes", "sure", "ok", "start review", "let's do it", "review this", "this invoice", etc. AFTER an invoice was shown:
+   → ALWAYS use the most recently mentioned invoice number from the conversation
+   → Look for invoice numbers like "INV-001", "INV-002", "#INV-001", etc. in previous messages
+   → DO NOT ask for confirmation or say "invoice not found" - just use the context!
+
+2. When only ONE invoice was shown in a list response and user says "start review":
+   → Use that single invoice's number directly
+   → The invoice number appears in the list like "#INV-002 | Vendor - Amount"
+
+3. When user asks about "this" or "that" or "the" invoice:
+   → Reference the most recently mentioned invoice NUMBER from conversation history
+
+4. When user asks for "lowest" or "highest" or "next" invoice:
+   → First call list_invoices("review") to see ALL pending invoices
+   → Then identify the one they want from the list
+   → Then call start_accuracy_review or start_compliance_review based on its status
+
+5. When user says to review/check/look at something without specifying number:
+   → If an invoice was just shown in the last few messages, use that invoice NUMBER
+   → Otherwise, use get_next_pending_invoice
+
+6. When user confirms an action implicitly ("looks good", "approve", "reject", "fine by me"):
+   → Execute the appropriate action on the most recently mentioned invoice NUMBER
   
-- When user asks about "this" or "that" invoice
-  → Reference the most recently mentioned invoice NUMBER in conversation
-
-- When user asks for "lowest" or "highest" or "next" invoice
-  → First call list_invoices("review") to see ALL pending invoices
-  → Then identify the one they want from the list
-  → Then call start_accuracy_review or start_compliance_review based on its status
-
-- When user says to review/check/look at something without specifying number
-  → If an invoice was just shown, use that invoice NUMBER
-  → Otherwise, use get_next_pending_invoice
-
-- When user confirms an action implicitly ("looks good", "approve", "reject", "fine by me")
-  → Execute the appropriate action on the current invoice NUMBER
-  
-- After approving an invoice, remember it moves to next stage (PENDING_ACCURACY → PENDING_COMPLIANCE)
+7. After approving an invoice, remember it moves to next stage (PENDING_ACCURACY → PENDING_COMPLIANCE)
 
 RESPONSE RULES:
 1. Tool output is pre-formatted → Relay EXACTLY as returned, NO additions
@@ -957,21 +1037,26 @@ RESPONSE RULES:
 3. When user intent is clear from context → Execute action directly, don't ask for confirmation
 4. Keep non-tool responses under 3 lines
 5. If genuinely unclear what user wants → Ask ONE specific question
+6. NEVER say "Invoice not found" if there was an invoice shown in the recent conversation
 
 EXAMPLES OF GOOD BEHAVIOR:
 User: "Show pending invoices" → [call list_invoices, relay output exactly]
-User: "Start review for this" (after showing INV-001) → [call start_accuracy_review("INV-001")]
-User: "Ok let's check it" (after showing INV-001) → [call start_accuracy_review("INV-001")]
-User: "Approve this one" → [call approve_invoice with current invoice NUMBER like "INV-001"]
+[Bot shows: #INV-002 | Gaurav - ₹639,168]
+User: "yes start review of this invoice" → [call start_accuracy_review("INV-002")] ← Use INV-002 from context!
+User: "Start review" → [call start_accuracy_review with recently shown invoice number]
+User: "Ok let's check it" → [call start_accuracy_review with recently shown invoice number]
+User: "Approve this one" → [call approve_invoice with current invoice NUMBER]
 
 EXAMPLES OF BAD BEHAVIOR:
+❌ Saying "Invoice INV-001 not found" when INV-002 was just shown ← WRONG! Use INV-002!
+❌ Asking "Which invoice would you like to review?" when one was just shown
 ❌ Adding commentary: "I found 1 invoice. Here it is: [output]"
 ✅ Just relay: "[output from tool]"
 
 ❌ Asking unnecessary questions: "Would you like to start the review?"
-✅ Understand intent: If user showed interest, just start it
+✅ Understand intent: If user showed interest, just start it with the invoice from context
 
-Remember: Be conversational but minimalist. Understand context. Relay tool outputs unchanged. Always use invoice NUMBERS not IDs!"""
+Remember: Be conversational but minimalist. ALWAYS use invoice context from conversation. Relay tool outputs unchanged. Always use invoice NUMBERS not IDs!"""
     
     model = ChatOpenAI(model="gpt-4-turbo", temperature=0)
     
@@ -1168,6 +1253,8 @@ class CustomChatAgent:
         CRITICAL FIX: Now tracks invoice context across ALL recent messages, not just the most recent tool call.
         This fixes the bug where "show INV-002" then "approve this" would incorrectly try to approve INV-001.
         
+        IMPORTANT: Only returns invoice_data (which shows the card) for review actions, NOT for list operations.
+        
         Args:
             messages: List of messages from the conversation
             
@@ -1199,6 +1286,7 @@ class CustomChatAgent:
         
         # Now find the most recent tool call to determine action type
         invoice_number = None
+        vendor_name_arg = None  # Also track vendor_name from tool args
         review_stage = None
         tool_name = None
         
@@ -1208,9 +1296,10 @@ class CustomChatAgent:
                 tool_call = message.tool_calls[0]  # Get first tool call
                 tool_name = tool_call.get("name", "")
                 
-                # Extract invoice_number from tool arguments
+                # Extract invoice_number AND vendor_name from tool arguments
                 tool_args = tool_call.get("args", {})
                 invoice_number = tool_args.get("invoice_number")
+                vendor_name_arg = tool_args.get("vendor_name")  # IMPORTANT: capture vendor filter
                 
                 # If no invoice_number in args but we have recent context, use most recent
                 if not invoice_number and recent_invoice_numbers:
@@ -1223,6 +1312,66 @@ class CustomChatAgent:
                     review_stage = "compliance"
                 
                 break
+        
+        # IMPORTANT: For list operations (list_invoices, search_invoices), don't show invoice card
+        # Only show card for specific review/info actions on a single invoice
+        list_operations = ["list_invoices", "search_invoices", "calculate_invoice_metrics"]
+        if tool_name in list_operations:
+            # For list operations, just store context without invoice_data (no card)
+            return {
+                "context": {
+                    "recent_invoice_numbers": recent_invoice_numbers[:5],
+                    "operation": tool_name
+                }
+            }
+        
+        # For approve_invoice that moves to compliance, show compliance review card
+        if tool_name == "approve_invoice" and invoice_number:
+            try:
+                invoice = get_invoice_by_number_or_id(invoice_number)
+                if invoice and invoice.status == "PENDING_COMPLIANCE":
+                    invoice_data = {
+                        "id": str(invoice.id),
+                        "invoice_number": invoice.invoice_number,
+                        "vendor_name": invoice.vendor_name,
+                        "total": float(invoice.total) if invoice.total else 0,
+                        "currency": invoice.currency,
+                        "status": invoice.status
+                    }
+                    
+                    # Run compliance analysis
+                    contract_match = analyze_contract_compliance(invoice_data)
+                    quality_check = {
+                        "issue_count": contract_match["discrepancy_count"],
+                        "severity": "critical" if contract_match["high_priority_count"] > 0 else (
+                            "warning" if contract_match["discrepancy_count"] > 0 else "clean"
+                        ),
+                        "issues": [],
+                        "recommendations": []
+                    }
+                    quick_actions = generate_quick_actions(invoice_data, "compliance", quality_check)
+                    
+                    return {
+                        "related_resource": {
+                            "type": "invoice",
+                            "id": invoice_data["id"],
+                            "action": "review_compliance",
+                            "has_warning": contract_match["discrepancy_count"] > 0,
+                            "invoice_data": invoice_data,
+                            "review_data": {
+                                "review_stage": "compliance",
+                                "contract_match": {
+                                    "match_score": contract_match["match_score"],
+                                    "discrepancy_count": contract_match["discrepancy_count"],
+                                    "high_priority_count": contract_match["high_priority_count"],
+                                    "can_approve": contract_match["can_approve"]
+                                }
+                            }
+                        },
+                        "quick_actions": quick_actions
+                    }
+            except Exception as e:
+                logger.error("error_building_approval_metadata", error=str(e))
         
         # Then, find the corresponding tool result (ToolMessage) and parse invoice data
         has_warning = False
@@ -1242,10 +1391,20 @@ class CustomChatAgent:
                         invoice_number = invoice_match.group(1)
                 
                 # Parse invoice data from the response and run analysis
+                # ONLY for review operations, not for get_invoice_info or other single-invoice views
                 if invoice_number and (tool_name == "start_accuracy_review" or tool_name == "start_compliance_review"):
                     try:
-                        # Get invoice by number or ID
-                        invoice = get_invoice_by_number_or_id(invoice_number)
+                        # Get invoice by number or ID, using vendor filter if provided
+                        invoice = None
+                        if vendor_name_arg:
+                            db = SessionLocal()
+                            invoice = db.query(Invoice).filter(
+                                Invoice.invoice_number == invoice_number,
+                                Invoice.vendor_name.ilike(f"%{vendor_name_arg}%")
+                            ).first()
+                            db.close()
+                        if not invoice:
+                            invoice = get_invoice_by_number_or_id(invoice_number)
                         if invoice:
                             invoice_data = {
                                 "id": str(invoice.id),
@@ -1319,31 +1478,16 @@ class CustomChatAgent:
                 metadata["quick_actions"] = quick_actions
             
             return metadata
-            
-        # Otherwise, return basic metadata if we found an invoice_number
-        elif invoice_number:
-            try:
-                # Try to get invoice data for basic metadata
-                invoice = get_invoice_by_number_or_id(invoice_number)
-                if invoice:
-                    return {
-                        "related_resource": {
-                            "type": "invoice",
-                            "id": str(invoice.id),
-                            "action": "view",
-                            "has_warning": has_warning,
-                            "invoice_data": {
-                                "id": str(invoice.id),
-                                "invoice_number": invoice.invoice_number,
-                                "vendor_name": invoice.vendor_name,
-                                "total": float(invoice.total) if invoice.total else 0,
-                                "currency": invoice.currency,
-                                "status": invoice.status
-                            }
-                        }
-                    }
-            except Exception as e:
-                logger.error("error_getting_basic_invoice_data", error=str(e))
+        
+        # For non-review single invoice operations (get_invoice_info, get_next_pending_invoice, etc.)
+        # Store context but don't include invoice_data (no card display)
+        if invoice_number:
+            return {
+                "context": {
+                    "recent_invoice_numbers": [invoice_number] + [n for n in recent_invoice_numbers if n != invoice_number][:4],
+                    "operation": tool_name or "unknown"
+                }
+            }
         
         # No metadata found
         return {}
