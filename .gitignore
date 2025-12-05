@@ -86,3 +86,6 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Migration Planning
+migration-crew-ai/

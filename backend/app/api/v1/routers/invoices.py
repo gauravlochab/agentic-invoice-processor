@@ -96,19 +96,31 @@ async def upload_invoice(
             size=len(file_data)
         )
         
-        # Start LangGraph workflow (async processing)
+        # Start CrewAI Ingestion Crew (async processing)
         try:
             import threading
-            workflow = get_workflow()
-            # Run workflow in background thread
+            from app.crew.crew import InvoiceIngestionCrew
+            
+            def run_crew(doc_id):
+                try:
+                    logger.info("crew_thread_starting", document_id=doc_id)
+                    crew = InvoiceIngestionCrew(doc_id)
+                    crew.kickoff()
+                    logger.info("crew_thread_finished", document_id=doc_id)
+                except Exception as e:
+                    logger.error("crew_thread_failed", document_id=doc_id, error=str(e))
+                    import traceback
+                    traceback.print_exc()
+                
+            # Run crew in background thread
             threading.Thread(
-                target=workflow.start_workflow,
+                target=run_crew,
                 args=(str(document.id),),
                 daemon=True
             ).start()
-            logger.info("langgraph_workflow_started", document_id=str(document.id))
+            logger.info("crewai_ingestion_started", document_id=str(document.id))
         except Exception as e:
-            logger.error("failed_to_start_workflow", error=str(e), document_id=str(document.id))
+            logger.error("failed_to_start_crew", error=str(e), document_id=str(document.id))
         
         return UploadResponse(document_id=document.id)
         
@@ -610,6 +622,25 @@ async def approve_compliance(
         db.add(export)
         
         db.commit()
+        
+        # Trigger Completion Crew (Async)
+        try:
+            import threading
+            from app.crew.crew import InvoiceCompletionCrew
+            
+            def run_completion_crew(inv_id):
+                crew = InvoiceCompletionCrew(inv_id)
+                crew.kickoff()
+                
+            threading.Thread(
+                target=run_completion_crew,
+                args=(str(invoice.id),),
+                daemon=True
+            ).start()
+            logger.info("crewai_completion_started", invoice_id=str(invoice.id))
+        except Exception as e:
+            logger.error("failed_to_start_completion_crew", error=str(e), invoice_id=str(invoice.id))
+
         
         logger.info("compliance_approved",
                    invoice_id=invoice_id,

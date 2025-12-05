@@ -618,32 +618,36 @@ def escalate_invoice(invoice_number: str, reason: str = "Escalated to senior rev
 
 
 @tool
-def search_invoices(filters_json: str) -> str:
+def search_invoices(
+    vendor_name: str = None,
+    min_amount: float = None,
+    max_amount: float = None,
+    status: str = None,
+    currency: str = None,
+    min_tax: float = None,
+    max_tax: float = None,
+    date_from: str = None,
+    date_to: str = None
+) -> str:
     """
     Search invoices with advanced filtering capabilities.
     
     Args:
-        filters_json: JSON string with filter criteria:
-        {
-            "vendor_name": "Acme Corp",  // Partial match search
-            "min_amount": 50000,         // Minimum total amount
-            "max_amount": 100000,        // Maximum total amount
-            "status": "PENDING_ACCURACY", // Invoice status
-            "min_tax": 5000,             // Minimum tax amount
-            "max_tax": 20000,            // Maximum tax amount
-            "date_from": "2024-01-01",   // Invoice date range start
-            "date_to": "2024-12-31"      // Invoice date range end
-        }
+        vendor_name: Partial match for vendor name (e.g. "Acme")
+        min_amount: Minimum total amount
+        max_amount: Maximum total amount
+        status: Invoice status (e.g. "PENDING_ACCURACY", "APPROVED")
+        currency: Currency code (e.g. "USD", "EUR", "INR")
+        min_tax: Minimum tax amount
+        max_tax: Maximum tax amount
+        date_from: Start date for invoice date range (ISO format YYYY-MM-DD)
+        date_to: End date for invoice date range (ISO format YYYY-MM-DD)
     
     Returns:
         Formatted list of matching invoices with key details
     """
     try:
-        import json
         from sqlalchemy import and_, or_
-        
-        # Parse filters
-        filters = json.loads(filters_json)
         
         db = SessionLocal()
         query = db.query(Invoice)
@@ -652,34 +656,38 @@ def search_invoices(filters_json: str) -> str:
         conditions = []
         
         # Vendor name filter (case-insensitive partial match)
-        if "vendor_name" in filters and filters["vendor_name"]:
-            conditions.append(Invoice.vendor_name.ilike(f"%{filters['vendor_name']}%"))
+        if vendor_name:
+            conditions.append(Invoice.vendor_name.ilike(f"%{vendor_name}%"))
         
         # Amount range filters
-        if "min_amount" in filters and filters["min_amount"] is not None:
-            conditions.append(Invoice.total >= filters["min_amount"])
-        if "max_amount" in filters and filters["max_amount"] is not None:
-            conditions.append(Invoice.total <= filters["max_amount"])
+        if min_amount is not None:
+            conditions.append(Invoice.total >= min_amount)
+        if max_amount is not None:
+            conditions.append(Invoice.total <= max_amount)
         
         # Status filter
-        if "status" in filters and filters["status"]:
-            conditions.append(Invoice.status == filters["status"].upper())
+        if status:
+            conditions.append(Invoice.status == status.upper())
+
+        # Currency filter
+        if currency:
+            conditions.append(Invoice.currency.ilike(f"{currency}"))
         
         # Tax range filters
-        if "min_tax" in filters and filters["min_tax"] is not None:
-            conditions.append(Invoice.tax >= filters["min_tax"])
-        if "max_tax" in filters and filters["max_tax"] is not None:
-            conditions.append(Invoice.tax <= filters["max_tax"])
+        if min_tax is not None:
+            conditions.append(Invoice.tax >= min_tax)
+        if max_tax is not None:
+            conditions.append(Invoice.tax <= max_tax)
         
         # Date range filters
-        if "date_from" in filters and filters["date_from"]:
+        if date_from:
             from datetime import datetime
-            date_from = datetime.fromisoformat(filters["date_from"].replace('Z', '+00:00'))
-            conditions.append(Invoice.invoice_date >= date_from)
-        if "date_to" in filters and filters["date_to"]:
+            d_from = datetime.fromisoformat(date_from.replace('Z', '+00:00'))
+            conditions.append(Invoice.invoice_date >= d_from)
+        if date_to:
             from datetime import datetime
-            date_to = datetime.fromisoformat(filters["date_to"].replace('Z', '+00:00'))
-            conditions.append(Invoice.invoice_date <= date_to)
+            d_to = datetime.fromisoformat(date_to.replace('Z', '+00:00'))
+            conditions.append(Invoice.invoice_date <= d_to)
         
         # Apply all conditions
         if conditions:
@@ -709,27 +717,26 @@ def search_invoices(filters_json: str) -> str:
         
         # Build filter description
         filter_desc = []
-        if "vendor_name" in filters:
-            filter_desc.append(f"vendor: {filters['vendor_name']}")
-        if "min_amount" in filters:
-            filter_desc.append(f"min: ₹{filters['min_amount']:,.2f}")
-        if "max_amount" in filters:
-            filter_desc.append(f"max: ₹{filters['max_amount']:,.2f}")
-        if "status" in filters:
-            filter_desc.append(f"status: {filters['status']}")
+        if vendor_name:
+            filter_desc.append(f"vendor: {vendor_name}")
+        if min_amount is not None:
+            filter_desc.append(f"min: {min_amount:,.2f}")
+        if max_amount is not None:
+            filter_desc.append(f"max: {max_amount:,.2f}")
+        if status:
+            filter_desc.append(f"status: {status}")
+        if currency:
+            filter_desc.append(f"currency: {currency}")
         
         filter_text = " | ".join(filter_desc) if filter_desc else "all criteria"
         
         # Format response
         result = f"Found {len(invoices)} invoice(s) matching: {filter_text}\n\n"
         for inv_dict in invoice_dicts:
-            result += f"• {inv_dict['invoice_number']} | {inv_dict['vendor_name']} | ₹{inv_dict['total']:,.2f} | {inv_dict['status']}\n"
+            result += f"• {inv_dict['invoice_number']} | {inv_dict['vendor_name']} | {inv_dict['currency']} {inv_dict['total']:,.2f} | {inv_dict['status']}\n"
         
         return result.strip()
         
-    except json.JSONDecodeError as e:
-        logger.error("search_invoices_json_parse_failed", error=str(e))
-        return f"Invalid filter format. Please provide valid JSON: {str(e)}"
     except Exception as e:
         logger.error("search_invoices_failed", error=str(e))
         return f"Error searching invoices: {str(e)}"
@@ -1386,7 +1393,7 @@ class CustomChatAgent:
                 
                 # If we haven't found invoice_number yet, try regex as fallback (match INV-XXX pattern)
                 if not invoice_number:
-                    invoice_match = re.search(r"Invoice\s+(INV-\d+)", content, re.IGNORECASE)
+                    invoice_match = re.search(r"Invoice\s+#?(INV-\d+)", content, re.IGNORECASE)
                     if invoice_match:
                         invoice_number = invoice_match.group(1)
                 

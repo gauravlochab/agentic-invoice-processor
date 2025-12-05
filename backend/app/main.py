@@ -57,7 +57,10 @@ app = FastAPI(
     title="Invoice Agent API",
     version="0.1.0",
     description="Agentic Invoice Processing System with Human-in-the-Loop Review",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json"
 )
 
 # Request ID Middleware for tracing
