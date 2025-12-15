@@ -10,6 +10,7 @@ import { InvoiceActionCard } from './InvoiceActionCard'
 import { AccuracyReviewModal } from './AccuracyReviewModal'
 import { ComplianceReviewModal } from './ComplianceReviewModal'
 import { invoicesApi } from '../lib/api'
+import apolisLogo from '../assets/apolisrises_logo.jpeg'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -30,7 +31,7 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
   const [input, setInput] = useState('')
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  
+
   // Modal state
   const [showAccuracyModal, setShowAccuracyModal] = useState(false)
   const [showComplianceModal, setShowComplianceModal] = useState(false)
@@ -133,11 +134,11 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
           <div className="text-center py-12 animate-fade-in">
             <div className="relative inline-block mb-8">
               <div className="absolute inset-0 bg-gradient-to-br from-primary-400 to-primary-600 rounded-full blur-xl opacity-20 animate-pulse-soft"></div>
-              <div className="relative text-6xl">🤖</div>
+              <img src={apolisLogo} alt="Apolis Logo" className="relative w-16 h-16 object-contain rounded-xl shadow-lg" />
             </div>
-            <h3 className="text-2xl font-bold text-neutral-900 mb-4">Welcome to Invoice Assistant!</h3>
+            <h3 className="text-2xl font-bold text-neutral-900 mb-4">Apolis Invoice Assistant!</h3>
             <p className="text-neutral-600 mb-8">How can I help you manage your invoices today?</p>
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto">
               {quickActions.map((action, index) => (
                 <PremiumCard
@@ -169,103 +170,102 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
                 console.log('Review stage:', getReviewStage(message.metadata));
                 console.log('================================');
               }
-              
-              return (
-              <div
-                key={index}
-                className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} animate-slide-in`}
-                style={{ animationDelay: `${index * 50}ms` } as React.CSSProperties}
-              >
-                <div className={`flex gap-3 max-w-[85%] ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-                  {/* Avatar */}
-                  <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center text-xl ${
-                    message.role === 'user' 
-                      ? 'bg-primary-500 text-neutral-900 shadow-md' 
-                      : 'bg-gradient-to-br from-neutral-100 to-neutral-200 text-neutral-700 border border-neutral-300'
-                  }`}>
-                    {message.role === 'user' ? '👤' : '🤖'}
-                  </div>
 
-                  {/* Message Bubble */}
-                  <div className="group relative">
-                    <div
-                      className={`relative rounded-2xl px-5 py-4 ${
-                        message.role === 'user'
+              return (
+                <div
+                  key={index}
+                  className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'} animate-slide-in`}
+                  style={{ animationDelay: `${index * 50}ms` } as React.CSSProperties}
+                >
+                  <div className={`flex gap-3 max-w-[85%] ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
+                    {/* Avatar */}
+                    <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center text-xl ${message.role === 'user'
+                      ? 'bg-primary-500 text-neutral-900 shadow-md'
+                      : 'bg-gradient-to-br from-neutral-100 to-neutral-200 text-neutral-700 border border-neutral-300'
+                      }`}>
+                      {message.role === 'user' ? '👤' : '🤖'}
+                    </div>
+
+                    {/* Message Bubble */}
+                    <div className="group relative">
+                      <div
+                        className={`relative rounded-2xl px-5 py-4 ${message.role === 'user'
                           ? 'bg-primary-500 text-neutral-900 shadow-elevation-2'
                           : 'glass-strong border border-neutral-200 text-neutral-900 shadow-soft'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="flex-1 min-w-0">
-                          {message.role === 'assistant' ? (
-                            <div className="prose prose-sm max-w-none prose-neutral">
-                              <ReactMarkdown
-                                components={{
-                                  p: ({ children }) => <p className="text-sm mb-3 last:mb-0 leading-relaxed">{children}</p>,
-                                  ul: ({ children }) => <ul className="text-sm list-disc list-inside mb-3 space-y-1">{children}</ul>,
-                                  ol: ({ children }) => <ol className="text-sm list-decimal list-inside mb-3 space-y-1">{children}</ol>,
-                                  li: ({ children }) => <li className="mb-1">{children}</li>,
-                                  code: ({ children }) => <code className="bg-neutral-200 text-neutral-800 px-2 py-0.5 rounded text-xs font-mono">{children}</code>,
-                                  pre: ({ children }) => <pre className="bg-neutral-800 text-neutral-100 p-3 rounded-lg text-xs overflow-x-auto mb-3 border border-neutral-700">{children}</pre>,
-                                  strong: ({ children }) => <strong className="font-semibold text-neutral-900">{children}</strong>,
-                                  em: ({ children }) => <em className="italic">{children}</em>,
-                                }}
-                              >
-                                {message.content}
-                              </ReactMarkdown>
-                            </div>
-                          ) : (
-                            <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>
-                          )}
-                          {/* Timestamp hidden for cleaner UI - shows on hover */}
-                          <p className={`text-xs mt-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${message.role === 'user' ? 'text-primary-100' : 'text-neutral-500'}`}>
-                            {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </p>
+                          }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="flex-1 min-w-0">
+                            {message.role === 'assistant' ? (
+                              <div className="prose prose-sm max-w-none prose-neutral">
+                                <ReactMarkdown
+                                  components={{
+                                    p: ({ children }) => <p className="text-sm mb-3 last:mb-0 leading-relaxed">{children}</p>,
+                                    ul: ({ children }) => <ul className="text-sm list-disc list-inside mb-3 space-y-1">{children}</ul>,
+                                    ol: ({ children }) => <ol className="text-sm list-decimal list-inside mb-3 space-y-1">{children}</ol>,
+                                    li: ({ children }) => <li className="mb-1">{children}</li>,
+                                    code: ({ children }) => <code className="bg-neutral-200 text-neutral-800 px-2 py-0.5 rounded text-xs font-mono">{children}</code>,
+                                    pre: ({ children }) => <pre className="bg-neutral-800 text-neutral-100 p-3 rounded-lg text-xs overflow-x-auto mb-3 border border-neutral-700">{children}</pre>,
+                                    strong: ({ children }) => <strong className="font-semibold text-neutral-900">{children}</strong>,
+                                    em: ({ children }) => <em className="italic">{children}</em>,
+                                  }}
+                                >
+                                  {message.content}
+                                </ReactMarkdown>
+                              </div>
+                            ) : (
+                              <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>
+                            )}
+                            {/* Timestamp hidden for cleaner UI - shows on hover */}
+                            <p className={`text-xs mt-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${message.role === 'user' ? 'text-primary-100' : 'text-neutral-500'}`}>
+                              {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
                         </div>
+
+                        {/* Premium Action Card */}
+                        {message.metadata?.related_resource?.invoice_data && (
+                          <div className="mt-3 animate-slide-up" style={{ animationDelay: '200ms' } as React.CSSProperties}>
+                            <InvoiceActionCard
+                              invoice={message.metadata.related_resource.invoice_data}
+                              onApprove={async (invoiceId) => {
+                                // Send approval through chat instead of direct API
+                                // This ensures the bot responds with confirmation
+                                const invoiceData = message.metadata.related_resource.invoice_data;
+                                onSendMessage(`Approve invoice ${invoiceData.invoice_number}`);
+                              }}
+                              onReviewClick={handleReviewClick}
+                              reviewStage={getReviewStage(message.metadata)}
+                              showActions={true}
+                            />
+                          </div>
+                        )}
+
+                        {/* Copy button for assistant messages */}
+                        {message.role === 'assistant' && (
+                          <button
+                            onClick={() => copyToClipboard(message.content, index)}
+                            className="absolute top-3 right-3 p-2 rounded-lg hover:bg-neutral-100 opacity-0 group-hover:opacity-100 transition-all duration-200 btn-icon"
+                            title={copiedIndex === index ? 'Copied!' : 'Copy message'}
+                          >
+                            {copiedIndex === index ? (
+                              <svg className="w-4 h-4 text-success-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                              </svg>
+                            ) : (
+                              <svg className="w-4 h-4 text-neutral-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                              </svg>
+                            )}
+                          </button>
+                        )}
                       </div>
-                      
-                      {/* Premium Action Card */}
-                      {message.metadata?.related_resource?.invoice_data && (
-                        <div className="mt-3 animate-slide-up" style={{ animationDelay: '200ms' } as React.CSSProperties}>
-                          <InvoiceActionCard
-                            invoice={message.metadata.related_resource.invoice_data}
-                            onApprove={async (invoiceId) => {
-                              // Send approval through chat instead of direct API
-                              // This ensures the bot responds with confirmation
-                              const invoiceData = message.metadata.related_resource.invoice_data;
-                              onSendMessage(`Approve invoice ${invoiceData.invoice_number}`);
-                            }}
-                            onReviewClick={handleReviewClick}
-                            reviewStage={getReviewStage(message.metadata)}
-                            showActions={true}
-                          />
-                        </div>
-                      )}
-                      
-                      {/* Copy button for assistant messages */}
-                      {message.role === 'assistant' && (
-                        <button
-                          onClick={() => copyToClipboard(message.content, index)}
-                          className="absolute top-3 right-3 p-2 rounded-lg hover:bg-neutral-100 opacity-0 group-hover:opacity-100 transition-all duration-200 btn-icon"
-                          title={copiedIndex === index ? 'Copied!' : 'Copy message'}
-                        >
-                          {copiedIndex === index ? (
-                            <svg className="w-4 h-4 text-success-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                            </svg>
-                          ) : (
-                            <svg className="w-4 h-4 text-neutral-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                            </svg>
-                          )}
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>
-              </div>
-            )})}
-            
+              )
+            })}
+
             {/* Loading Indicator */}
             {loading && (
               <div className="flex justify-start animate-slide-in">
@@ -321,7 +321,7 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
             )}
           </button>
         </form>
-        
+
         {/* Quick Suggestions */}
         {messages.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
