@@ -10,6 +10,18 @@
 
 ---
 
+## Screenshots
+
+| Login | Invoice Inbox | AI Chat Interface |
+|:-----:|:-------------:|:-----------------:|
+| ![Login](docs/screenshots/screenshot-login.png) | ![Inbox](docs/screenshots/screenshot-inbox.png) | ![Chat](docs/screenshots/screenshot-chat.png) |
+
+> **Login** — JWT auth with role-based access (accuracy reviewer, compliance reviewer, senior, admin)
+> **Inbox** — Invoice queue with status stats, filters by vendor/date/status, and email sync controls
+> **Chat** — Natural language interface powered by LangChain tool-calling agents — approve, reject, and query invoices in plain English
+
+---
+
 ## Overview
 
 An end-to-end agentic invoice processing system built on **LangGraph**, **FastAPI**, and **React**. The platform automates the full invoice lifecycle:
