@@ -25,7 +25,7 @@ interface InvoiceActionCardProps {
  * - Quick action buttons
  * - Status badge
  * - Hover effects
- * - Gold gradient accents (Apolis design)
+ * - Gold gradient accents
  */
 export const InvoiceActionCard: React.FC<InvoiceActionCardProps> = ({
   invoice,

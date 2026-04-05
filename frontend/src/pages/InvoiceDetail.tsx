@@ -1,12 +1,10 @@
 /**
  * Invoice Detail page with review interface.
- * Apolis design system with gold branding.
  */
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { invoicesApi } from '../lib/api'
 import { getCurrentUser } from '../lib/auth'
-import logo from '../assets/apolisrises_logo.jpeg'
 
 export default function InvoiceDetail() {
   const { id } = useParams<{ id: string }>()
@@ -133,7 +131,7 @@ export default function InvoiceDetail() {
                 ← Back
               </button>
               <div className="flex items-center gap-3">
-                <img src={logo} alt="Apolis Logo" className="w-8 h-8 rounded-lg" />
+                <span className="text-xl">🧾</span>
                 <div>
                   <h1 className="text-lg font-bold gradient-text">Invoice Review</h1>
                   <p className="text-xs text-gray-500">ID: {id?.slice(0, 8)}...</p>

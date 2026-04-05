@@ -6,7 +6,6 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { getCurrentUser } from '../lib/auth'
 import { authApi } from '../lib/api'
-import logo from '../assets/apolisrises_logo.jpeg'
 import { ContractUploadDialog } from './ContractUploadDialog'
 
 export default function Navigation() {
@@ -50,11 +49,9 @@ export default function Navigation() {
           <div className="flex items-center gap-3 group cursor-pointer" onClick={() => navigate('/inbox')}>
             <div className="relative">
               <div className="absolute inset-0 bg-gradient-to-br from-primary-400 to-primary-600 rounded-lg blur-sm opacity-0 group-hover:opacity-30 transition-opacity duration-300"></div>
-              <img 
-                src={logo} 
-                alt="Apolis Logo" 
-                className="relative w-10 h-10 rounded-lg shadow-md group-hover:scale-105 transition-transform duration-300" 
-              />
+              <div className="relative w-10 h-10 rounded-lg shadow-md group-hover:scale-105 transition-transform duration-300 bg-primary-600 flex items-center justify-center text-white text-xl">
+                🧾
+              </div>
             </div>
             <div>
               <h1 className="text-xl font-bold gradient-text">Invoice Agent</h1>

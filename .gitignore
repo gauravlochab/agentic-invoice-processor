@@ -89,3 +89,10 @@ Thumbs.db
 
 # Migration Planning
 migration-crew-ai/
+
+# Auto Claude data directory
+.auto-claude/
+
+# Keys and certificates
+keys/
+*.pem

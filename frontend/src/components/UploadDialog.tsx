@@ -1,5 +1,5 @@
 /**
- * Upload Invoice Dialog with Apolis design.
+ * Upload Invoice Dialog
  */
 import React, { useState } from 'react'
 import { invoicesApi } from '../lib/api'

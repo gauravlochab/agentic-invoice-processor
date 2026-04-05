@@ -10,7 +10,6 @@ import { InvoiceActionCard } from './InvoiceActionCard'
 import { AccuracyReviewModal } from './AccuracyReviewModal'
 import { ComplianceReviewModal } from './ComplianceReviewModal'
 import { invoicesApi } from '../lib/api'
-import apolisLogo from '../assets/apolisrises_logo.jpeg'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -134,9 +133,9 @@ export default function ChatPanel({ messages, onSendMessage, loading, sessionTit
           <div className="text-center py-12 animate-fade-in">
             <div className="relative inline-block mb-8">
               <div className="absolute inset-0 bg-gradient-to-br from-primary-400 to-primary-600 rounded-full blur-xl opacity-20 animate-pulse-soft"></div>
-              <img src={apolisLogo} alt="Apolis Logo" className="relative w-16 h-16 object-contain rounded-xl shadow-lg" />
+              <div className="relative w-16 h-16 rounded-xl shadow-lg bg-primary-600 flex items-center justify-center text-4xl">🧾</div>
             </div>
-            <h3 className="text-2xl font-bold text-neutral-900 mb-4">Apolis Invoice Assistant!</h3>
+            <h3 className="text-2xl font-bold text-neutral-900 mb-4">Invoice AI Assistant</h3>
             <p className="text-neutral-600 mb-8">How can I help you manage your invoices today?</p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto">

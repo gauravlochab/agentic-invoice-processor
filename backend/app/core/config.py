@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     lock_ttl_seconds: int = 900  # 15 minutes
     heartbeat_interval_seconds: int = 30
     
+    # CORS
+    allowed_origins: list = ["http://localhost:5173", "http://localhost:3000"]
+
     # Feature flags
     enable_ensemble: bool = False
     enable_judge: bool = False

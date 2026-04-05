@@ -1,11 +1,10 @@
 /**
- * Login page with Apolis design system.
+ * Login page
  */
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { authApi } from '../lib/api'
 import { setToken, setCurrentUser } from '../lib/auth'
-import logo from '../assets/apolisrises_logo.jpeg'
 
 export default function Login() {
   const [email, setEmail] = useState('admin@test.com')
@@ -43,16 +42,11 @@ export default function Login() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-100 animate-fade-in">
       <div className="max-w-md w-full mx-4">
-        {/* Card with Apolis styling */}
         <div className="bg-white rounded-lg shadow-md border border-gray-200 overflow-hidden">
           {/* Header with gradient */}
           <div className="bg-gradient-to-r from-primary-600 to-primary-500 px-8 py-6">
             <div className="flex items-center justify-center gap-3">
-              <img 
-                src={logo} 
-                alt="Apolis Logo" 
-                className="w-12 h-12 object-contain rounded-lg shadow-md"
-              />
+              <span className="text-3xl">🧾</span>
               <h1 className="text-2xl font-bold text-white">
                 Invoice Agent
               </h1>
@@ -133,7 +127,7 @@ export default function Login() {
 
         {/* Footer */}
         <p className="text-center text-sm text-gray-500 mt-6">
-          Powered by Apolis · v1.0.0
+          Agentic Invoice Processor · v1.0.0
         </p>
       </div>
     </div>
